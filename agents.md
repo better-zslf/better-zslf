@@ -38,3 +38,9 @@
 - 版本真源：根目录 `version.properties`（VERSION_NAME/VERSION_CODE/VERSION_PRERELEASE），Standard/Pro 同步共用，Pro 版本名加 `-pro` 后缀。
 - 守卫：`scripts/` 下 Python 守卫（architecture/display 等）与 `work/pro-ci/scripts/kotlin_facade_guard.py` 把守模块边界；`scripts/display-text-exceptions.json` 文案例外表保持零改动。
 - Pro 专属能力：pro/water（水控）、route-tools、map-editor、Pro 导航、BLE——免费版 APK 零 Pro 类。
+
+## 本地开发交付
+
+- 每完成一个需要交付 RC 的改动，以根目录 `version.properties` 和现有 tag 确认最新版本，递增 `VERSION_CODE`，将 `VERSION_PRERELEASE` 推进到下一号 `rcN`（该版本首次发 RC 时用 `rc1`）。推送 Standard 源码和新 RC tag，由现有 GitHub Actions 流程完成预发布；不覆盖已有 tag，不替代稳定版。
+- 在 `work/pro-ci` 用同一 RC、同一公共源码提交构建 Pro `release` APK，确认不可调试且不包含 `debug` 专属功能，再用本机 debug keystore 签名、验签。debug 只用于签名，不使用 `debug` 构建类型；该 APK 仅供本地验证，不上传到公开发布。
+- 本地包交付不等待 CI。源码与 RC tag 推送成功且本地包验签通过后，直接提供本地 APK；不等待主分支 CI 后才推 tag，也不等待发布工作流结束才交付。本地交付与 GitHub 预发布状态分开说明，公开发布仍由原有 CI 门控。

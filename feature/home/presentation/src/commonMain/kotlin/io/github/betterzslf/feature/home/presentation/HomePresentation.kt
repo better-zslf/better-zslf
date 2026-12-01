@@ -13,6 +13,7 @@ import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import io.github.betterzslf.feature.schedule.scheduleWeekForDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.jvm.JvmInline
 import kotlin.time.Instant
 
 /** Copies existing schedule models instead of inventing a second course/domain model. */

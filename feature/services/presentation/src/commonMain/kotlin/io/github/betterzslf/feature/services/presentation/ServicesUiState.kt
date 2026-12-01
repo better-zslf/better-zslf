@@ -1,5 +1,7 @@
 package io.github.betterzslf.feature.services.presentation
 
+import kotlin.jvm.JvmInline
+
 /** Stable product-owned catalog key; never an executable route or a service locator key. */
 @JvmInline
 value class ServiceEntryId(val value: String) {

@@ -69,8 +69,6 @@ class DormDialerTest {
                 else -> DormRoundResult.Unreachable
             }
         }
-
-        private fun String.encodeToByteArray() = this.toByteArray()
     }
 
     private fun ByteArray.decode(): String = this.decodeToString()

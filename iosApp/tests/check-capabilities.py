@@ -10,10 +10,13 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 IOS = ROOT / "shared/src/iosMain/kotlin/io/github/betterzslf/platform"
+LOCATION_IOS = ROOT / "platform/location/src/iosMain/kotlin/io/github/betterzslf/platform"
 files = {name: (IOS / name).read_text(encoding="utf-8") for name in (
-    "IosCapabilityRules.kt", "LocationPermission.ios.kt", "LocationTracker.ios.kt",
     "PlatformServices.ios.kt", "KeychainKeyValueStore.kt", "HtmlPanel.ios.kt", "ScheduleNative.ios.kt",
 )}
+files.update({name: (LOCATION_IOS / name).read_text(encoding="utf-8") for name in (
+    "IosCapabilityRules.kt", "LocationPermission.ios.kt", "LocationTracker.ios.kt",
+)})
 files["UnsupportedNativeScheduleOwner.kt"] = (ROOT / "platform/schedule-native/src/commonMain/kotlin/io/github/betterzslf/platform/UnsupportedNativeScheduleOwner.kt").read_text(encoding="utf-8")
 passed = 0
 

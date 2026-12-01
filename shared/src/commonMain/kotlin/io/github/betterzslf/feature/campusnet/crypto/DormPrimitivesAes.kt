@@ -95,7 +95,7 @@ internal class Aes(key: ByteArray) {
         for (i in words until w.size) {
             var t = w[i - 1]
             if (i % words == 0) {
-                t = subWord(Integer.rotateLeft(t, 8)) xor (rcon shl 24)
+                t = subWord(t.rotateLeft(8)) xor (rcon shl 24)
                 rcon = xtime(rcon)
             } else if (words > 6 && i % words == 4) {
                 t = subWord(t)

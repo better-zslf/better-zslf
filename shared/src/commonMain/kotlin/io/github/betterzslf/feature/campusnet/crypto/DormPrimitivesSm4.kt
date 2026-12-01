@@ -48,12 +48,11 @@ private fun sm4Tau(a: Int): Int =
 
 /** Standard SM4 linear layer. */
 private fun sm4L(b: Int): Int =
-    b xor Integer.rotateLeft(b, 2) xor Integer.rotateLeft(b, 10) xor
-        Integer.rotateLeft(b, 18) xor Integer.rotateLeft(b, 24)
+    b xor b.rotateLeft(2) xor b.rotateLeft(10) xor b.rotateLeft(18) xor b.rotateLeft(24)
 
 /** The variant family's key-schedule layer. */
 private fun sm4Lp(b: Int): Int =
-    b xor Integer.rotateLeft(b, 13) xor Integer.rotateLeft(b, 23)
+    b xor b.rotateLeft(13) xor b.rotateLeft(23)
 
 /**
  * The carrier's "SM4 variant" round function.

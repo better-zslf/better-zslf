@@ -1,5 +1,7 @@
 package io.github.betterzslf.feature.campusnet
 
+import kotlin.concurrent.Volatile
+
 /**
  * Portal facts observed on this network, shared between the diagnosis run and the dialer.
  *

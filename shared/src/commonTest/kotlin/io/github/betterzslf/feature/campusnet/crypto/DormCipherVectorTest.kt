@@ -58,9 +58,9 @@ class DormCipherVectorTest {
         val layers = teaKeyLayers(key)
         assertEquals(3, layers.size)
         // Byte-swapped: layer 0 word 0 comes from bytes 0..3 reversed.
-        assertEquals(Integer.reverseBytes(key.be32(0)), layers[0][0])
-        assertEquals(Integer.reverseBytes(key.be32(12)), layers[0][3])
-        assertEquals(Integer.reverseBytes(key.be32(32)), layers[2][0])
+        assertEquals(0x03020100, layers[0][0])
+        assertEquals(0x0f0e0d0c, layers[0][3])
+        assertEquals(0x23222120, layers[2][0])
     }
 
     @Test fun teaLayersInvertEachOther() {
@@ -107,12 +107,12 @@ class DormCipherVectorTest {
         assertEquals(block.be32(4), v1)
     }
 
-    @Test fun keyEndianSwapChangesTheResult() {
-        // The reference fixes this per platform; getting it wrong silently produces other bytes.
-        val k = IntArray(4) { 0x01020304 }
-        val a = xteaEncryptBlock(1, 2, k, swapKeyEndian = false)
-        val b = xteaEncryptBlock(1, 2, k, swapKeyEndian = true)
-        assertNotEquals(a, b)
+    @Test fun keyEndianSwapMatchesTheReversedWords() {
+        val key = intArrayOf(0x01020304, 0x89abcdef.toInt(), 0x10203040, 0xff00807f.toInt())
+        val reversedKey = intArrayOf(0x04030201, 0xefcdab89.toInt(), 0x40302010, 0x7f8000ff)
+        val encrypted = xteaEncryptBlock(1, 2, key, swapKeyEndian = true)
+        assertEquals(xteaEncryptBlock(1, 2, reversedKey, swapKeyEndian = false), encrypted)
+        assertEquals(1 to 2, xteaDecryptBlock(encrypted.first, encrypted.second, key, swapKeyEndian = true))
     }
 
     @Test fun modXteaIvChainsSoIdenticalBlocksDiffer() {

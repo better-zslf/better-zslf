@@ -54,7 +54,7 @@ internal fun teaDecryptLayer(v0In: Int, v1In: Int, k: IntArray): Pair<Int, Int> 
 internal fun teaKeyLayers(key48: ByteArray): Array<IntArray> {
     require(key48.size == 48) { "TEA triple key must be 48 bytes" }
     return Array(3) { layer ->
-        IntArray(4) { i -> Integer.reverseBytes(key48.be32((layer * 4 + i) * 4)) }
+        IntArray(4) { i -> key48.le32((layer * 4 + i) * 4) }
     }
 }
 
@@ -126,9 +126,13 @@ internal fun teaTripleCbcDecrypt(key48: ByteArray, iv: ByteArray, data: ByteArra
 
 // ---------------------------------------------------------------- XTEA
 
+private fun Int.reversedBytes(): Int =
+    (this ushr 24) or ((this ushr 8) and 0x0000ff00) or
+        ((this shl 8) and 0x00ff0000) or (this shl 24)
+
 /** One XTEA block, 32 rounds. [swapKeyEndian] is fixed per family by the reference dispatch. */
 internal fun xteaEncryptBlock(v0In: Int, v1In: Int, key: IntArray, swapKeyEndian: Boolean): Pair<Int, Int> {
-    val ks = IntArray(4) { if (swapKeyEndian) Integer.reverseBytes(key[it]) else key[it] }
+    val ks = IntArray(4) { if (swapKeyEndian) key[it].reversedBytes() else key[it] }
     var v0 = v0In
     var v1 = v1In
     var sum = 0
@@ -141,7 +145,7 @@ internal fun xteaEncryptBlock(v0In: Int, v1In: Int, key: IntArray, swapKeyEndian
 }
 
 internal fun xteaDecryptBlock(v0In: Int, v1In: Int, key: IntArray, swapKeyEndian: Boolean): Pair<Int, Int> {
-    val ks = IntArray(4) { if (swapKeyEndian) Integer.reverseBytes(key[it]) else key[it] }
+    val ks = IntArray(4) { if (swapKeyEndian) key[it].reversedBytes() else key[it] }
     var v0 = v0In
     var v1 = v1In
     // Written with explicit Int arithmetic: `XTEA_DELTA * 32` overflows, and letting Kotlin

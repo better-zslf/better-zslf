@@ -1,12 +1,10 @@
 package io.github.betterzslf.feature.campusnet
 
-import platform.Foundation.NSDate
-import platform.Foundation.NSTimeZone
-import platform.Foundation.localTimeZone
-import platform.Foundation.timeIntervalSince1970
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.offsetAt
+import kotlin.time.Clock
 
-actual fun currentEpochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
+actual fun currentEpochMillis(): Long = Clock.System.now().toEpochMilliseconds()
 
 actual fun localOffsetMinutes(): Int =
-    // secondsFromGMT is evaluated at the current moment, so a DST boundary is handled.
-    NSTimeZone.localTimeZone.secondsFromGMT.toInt() / 60
+    TimeZone.currentSystemDefault().offsetAt(Clock.System.now()).totalSeconds / 60

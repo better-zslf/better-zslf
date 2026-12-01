@@ -71,12 +71,14 @@ class DormLogoutStoreTest {
         store.clear()          // must not throw
     }
 
-    @Test fun theRecordNeverCarriesTheBroadbandPassword() {
-        // A sign-out does not need it, so storing it would be needless exposure. The type has no
-        // field for it; this test documents the requirement and would fail if one were added and
-        // populated with the password.
-        val fields = DormLogoutStore.Record::class.java.declaredFields.map { it.name }
-        assertFalse(fields.any { it.contains("password", ignoreCase = true) }, fields.toString())
+    @Test fun theStorePersistsOnlyTheFieldsNeededForSignOut() {
+        val backing = MemoryStore()
+        DormLogoutStore(backing).save(record())
+        assertEquals(setOf(
+            "dorm.logout.server", "dorm.logout.algo", "dorm.logout.ticket", "dorm.logout.clientId",
+            "dorm.logout.ua", "dorm.logout.host", "dorm.logout.ipv4", "dorm.logout.mac",
+            "dorm.logout.ostag", "dorm.logout.gwip",
+        ), backing.values.keys)
     }
 
     @Test fun theUserAgentFallsBackSoAnOldRecordIsStillUsable() {

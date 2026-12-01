@@ -10,6 +10,10 @@ object NavigationLayoutPolicy {
     /** Unknown/unbounded/invalid measurements stay compact rather than guessing a wide layout. */
     fun useRail(widthDp: Float): Boolean = widthDp.isFinite() && widthDp >= RAIL_MIN_WIDTH_DP
 
+    /** Compact navigation has its own space only at the root, and yields that space to the IME. */
+    fun showBottomBar(onTabRoot: Boolean, useRail: Boolean, imeVisible: Boolean): Boolean =
+        onTabRoot && !useRail && !imeVisible
+
     fun tabIndex(selected: Int): Int = if (selected in 0 until TAB_COUNT) selected else 0
 
     /** A reselect is a no-op; an invalid requested index keeps the current valid selection. */

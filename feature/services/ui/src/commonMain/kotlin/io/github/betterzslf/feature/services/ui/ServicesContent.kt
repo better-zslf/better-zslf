@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.betterzslf.feature.services.presentation.*
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.PageList
@@ -40,7 +41,7 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
             }
             if (query.isBlank()) {
                 item("services-intro") {
-                    Text(state.introduction, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.introduction, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp, lineHeight = 20.sp)
                 }
             }
             if (visible.isEmptyCatalog()) {
@@ -49,19 +50,17 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
             visible.sections.forEach { section ->
                 item("section:${section.id}:title") { SectionTitle(section.title) }
                 item("section:${section.id}:entries") {
-                    AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
-                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            section.entries.forEach { entry ->
-                                ArrowPreference(title = entry.title, summary = entry.summary,
-                                    enabled = entry.enabled,
-                                    onClick = { visible.eventFor(entry.id)?.let(onEvent) },
-                                    startAction = {
-                                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                                            Box(Modifier.size(12.dp).appSquircleClip(6.dp).background(entry.accent.color()))
-                                        }
-                                    })
-                            }
+                    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = 4.dp)) {
+                        section.entries.forEach { entry ->
+                            ArrowPreference(title = entry.title, summary = entry.summary,
+                                enabled = entry.enabled,
+                                insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                                onClick = { visible.eventFor(entry.id)?.let(onEvent) },
+                                startAction = {
+                                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.size(12.dp).appSquircleClip(6.dp).background(entry.accent.color()))
+                                    }
+                                })
                         }
                     }
                 }

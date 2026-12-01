@@ -58,7 +58,7 @@ class ServicesUiStateTest {
             ServiceSectionUi("app", "App", listOf(
                 ServiceEntryUi(ServiceEntryId("app.update"), "Update", ServiceAccent.Neutral),
             )),
-        )), searchLabel = "Search", searchEmptyLabel = "No matches")
+        ), searchLabel = "Search", searchEmptyLabel = "No matches")
         // Title match keeps the entry and its section.
         val byTitle = both.filtered("run")
         assertEquals(listOf("campus"), byTitle.sections.map { it.id })
@@ -76,14 +76,12 @@ class ServicesUiStateTest {
     }
 
     @Test fun searchResultsStayInteractiveThroughTheFilteredSnapshot() {
-        val model = ServicesUiState("Services", "intro", listOf(
-            ServiceSectionUi("campus", "Campus", listOf(
-                ServiceEntryUi(run, "Campus Run", ServiceAccent.Primary),
-                ServiceEntryUi(optional, "Dorm", ServiceAccent.Positive, enabled = false),
-            )),
-        )), searchLabel = "Search", searchEmptyLabel = "No matches").filtered("dorm")
-        // A disabled entry stays disabled after filtering; the filter must not re-enable it.
-        assertNull(model.eventFor(optional))
-        assertNull(model.eventFor(run).takeIf { model.sections.single().entries.none { e -> e.id == run } })
+        val model = state(listOf(ServiceEntryUi(run, "Campus Run", ServiceAccent.Primary),
+            ServiceEntryUi(optional, "Dorm", ServiceAccent.Positive, enabled = false)))
+        val dormResults = model.filtered("dorm")
+        assertEquals(listOf(optional), dormResults.sections.single().entries.map { it.id })
+        assertNull(dormResults.eventFor(optional))
+        assertNull(dormResults.eventFor(run))
+        assertEquals(ServicesEvent.Selected(run), model.filtered("run").eventFor(run))
     }
 }

@@ -6,6 +6,7 @@ import io.github.betterzslf.feature.schedule.ScheduleSnapshot
 import io.github.betterzslf.feature.schedule.SchedulePeriod
 import io.github.betterzslf.feature.schedule.validateSchedulePeriods
 import io.github.betterzslf.feature.schedule.runtime.ScheduleState
+import io.github.betterzslf.ui.AppUiTokens
 import kotlinx.serialization.json.*
 
 public enum class ScheduleBody { SIGNED_OUT, STORAGE_UNAVAILABLE, UNBOUND, FIRST_SYNC, NO_CACHE, SCHEDULE }
@@ -63,8 +64,45 @@ public fun scheduleDayCourses(snapshot: ScheduleSnapshot, week: Int, day: Int): 
     snapshot.courses.filter { week in it.weeks && it.dayOfWeek == day }
         .sortedBy { it.periods.minOrNull() ?: Int.MAX_VALUE }
 
-public fun preferScheduleDayList(widthDp: Float, fontScale: Float): Boolean = widthDp < 360f || fontScale > 1.2f
+/** Shared card inset for the week board and its day-list fallback. */
+internal const val SCHEDULE_BOARD_INSIDE_DP = 10f
 
+/**
+ * Width the week board itself gets inside a page of [pageWidthDp].
+ *
+ * The grid is not drawn edge to edge: the page padding and the board card's inside margin are
+ * real width the columns never see. Deciding "does the grid fit" from the page width alone is what
+ * made the seven-day board look cramped -- 40dp of the viewport is not available to it, which on a
+ * 360dp phone is more than one whole column's worth.
+ */
+internal fun scheduleBoardWidthDp(pageWidthDp: Float): Float =
+    (pageWidthDp - 2 * (AppUiTokens.PagePadding.value + SCHEDULE_BOARD_INSIDE_DP)).coerceAtLeast(0f)
+
+/**
+ * Whether the board's columns carry readable text.
+ *
+ * Two independent reasons to fall back to the day list, and a hard product floor:
+ *
+ * - [widthDp] below 360dp is the design's own breakpoint, kept so a narrow phone keeps the list
+ *   even though the chrome could technically be squeezed further.
+ * - A font scale above 1.2 is where the design says the seven-column grid stops being legible.
+ * - Otherwise the arithmetic decides: the column's text box must still hold the shortest string
+ *   the board prints (a room number such as `H4-612`) at the user's own font scale. This is the
+ *   clause that replaces guesswork -- the previous predicate used the page width and ignored the
+ *   page padding, the board card's inside margin, the period axis and the block insets, so a
+ *   slightly enlarged font at 360dp silently produced columns narrower than one room number.
+ */
+public fun preferScheduleDayList(widthDp: Float, fontScale: Float): Boolean =
+    widthDp < 360f || fontScale > 1.2f ||
+        !scheduleBoardColumnsReadable(scheduleBoardWidthDp(widthDp), 7, fontScale)
+
+/** True when [columns] day columns of [boardWidthDp] still give each column readable text. */
+internal fun scheduleBoardColumnsReadable(boardWidthDp: Float, columns: Int, fontScale: Float): Boolean {
+    val scale = if (fontScale.isFinite() && fontScale > 0f) fontScale else 1f
+    val geometry = ScheduleBoardGeometry.forBoard(boardWidthDp, columns)
+    return geometry.columnTextWidthDp(boardWidthDp, columns) >=
+        ScheduleBoardGeometry.MIN_COLUMN_TEXT_DP * scale
+}
 
 internal fun detailCourses(snapshot: ScheduleSnapshot?, selection: ScheduleDetailSelection?): List<ScheduleCourse> {
     if (snapshot == null || selection == null || snapshot.term.id != selection.termId) return emptyList()

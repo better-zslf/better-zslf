@@ -86,41 +86,23 @@ class DesignSystemTest {
     @Test fun scrollPaddingPreservesPhysicalCutoutsInBothDirections() {
         val native = PaddingValues.Absolute(left = 30.dp, top = 80.dp, right = 7.dp, bottom = 10.dp)
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            val result = pageContentPadding(native, 96.dp, direction)
+            val result = pageContentPadding(native, direction)
             assertEquals(50.dp, result.calculateLeftPadding(direction))
             assertEquals(27.dp, result.calculateRightPadding(direction))
             assertEquals(92.dp, result.calculateTopPadding())
-            // The floating bar is an overlay: its measured height wins over the scaffold inset, so
-            // the tail row is not covered. Section gap keeps a little breathing room below it.
-            assertEquals(116.dp, result.calculateBottomPadding())
+            assertEquals(30.dp, result.calculateBottomPadding())
         }
-        val rtl = pageContentPadding(native, 0.dp, LayoutDirection.Rtl)
+        val rtl = pageContentPadding(native, LayoutDirection.Rtl)
         assertEquals(27.dp, rtl.calculateStartPadding(LayoutDirection.Rtl))
         assertEquals(50.dp, rtl.calculateEndPadding(LayoutDirection.Rtl))
     }
 
-    @Test fun overlayUsesTheWholeScaffoldMeasurementAndClearsForSubpagesAndRail() {
-        // 64dp pill + 12dp outside gap + 24dp system navigation area.
-        val measured = PaddingValues(bottom = 100.dp)
-        assertEquals(100.dp, navigationOverlayInset(measured, barVisible = true))
-        assertEquals(0.dp, navigationOverlayInset(measured, barVisible = false))
-        assertEquals(0.dp, navigationOverlayInset(PaddingValues(0.dp), barVisible = true))
-        kotlin.test.assertFailsWith<IllegalArgumentException> { PaddingValues(bottom = (-1).dp) }
-        val list = pageContentPadding(PaddingValues(bottom = 24.dp), navigationOverlayInset(measured, true), LayoutDirection.Ltr)
-        assertEquals(120.dp, list.calculateBottomPadding())
-        val detail = pageContentPadding(PaddingValues(bottom = 24.dp), navigationOverlayInset(measured, false), LayoutDirection.Ltr)
-        assertEquals(44.dp, detail.calculateBottomPadding())
-    }
-
-    @Test fun customHorizontalPaddingKeepsNativeInsetsAndTheLargerBottomReserve() {
-        val native = PaddingValues.Absolute(left = 9.dp, top = 4.dp, right = 13.dp, bottom = 80.dp)
-        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            val result = pageContentPadding(native, 32.dp, direction, horizontal = AppUiTokens.FormPadding)
-            assertEquals(33.dp, result.calculateLeftPadding(direction))
-            assertEquals(37.dp, result.calculateRightPadding(direction))
-            assertEquals(16.dp, result.calculateTopPadding())
-            assertEquals(100.dp, result.calculateBottomPadding())
-        }
+    @Test fun boundedPageHasNoSecondReserveForChrome() {
+        val padding = pageContentPadding(PaddingValues(0.dp), LayoutDirection.Ltr)
+        assertEquals(AppUiTokens.PagePadding, padding.calculateStartPadding(LayoutDirection.Ltr))
+        assertEquals(AppUiTokens.PagePadding, padding.calculateEndPadding(LayoutDirection.Ltr))
+        assertEquals(AppUiTokens.Gap, padding.calculateTopPadding())
+        assertEquals(AppUiTokens.SectionGap, padding.calculateBottomPadding())
     }
 
     @Test fun backGlyphRetainsMirroredStandardDimensions() {

@@ -10,12 +10,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.home.presentation.*
 import io.github.betterzslf.ui.AppUiTokens
+import io.github.betterzslf.ui.PageBody
 import io.github.betterzslf.ui.PageList
 import io.github.betterzslf.ui.PrimaryAction
 import io.github.betterzslf.ui.SectionTitle
@@ -30,12 +39,11 @@ fun HomeContent(state: HomeUiState, onEvent: (HomeEvent) -> Unit) {
     val open: (HomeOccurrenceId) -> Unit = { state.eventFor(it)?.let(onEvent) }
     val action: (HomeAction) -> Unit = { state.eventFor(it)?.let(onEvent) }
     // P00 deliberately has no title bar above the date headline.
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface,
-        contentWindowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)) { padding ->
-        PageList(padding) {
+    PageBody {
+        PageList {
             item("home-greeting") {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(state.dateLine, style = MiuixTheme.textStyles.title1)
+                    Text(state.dateLine, style = MiuixTheme.textStyles.title1, modifier = Modifier.semantics { heading() })
                     Text(state.subtitle, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
@@ -43,10 +51,11 @@ fun HomeContent(state: HomeUiState, onEvent: (HomeEvent) -> Unit) {
             if (state.today.isNotEmpty()) {
                 item("home-today-title") { SectionTitle(AppText.Home.todayCourses(state.today.size)) }
                 item("home-today-list") {
-                    AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
-                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            state.today.forEach { row -> HomeCourseRow(row, open) }
+                    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                        val timeGutter = with(LocalDensity.current) { 13.sp.toDp() * 3.25f }
+                        state.today.forEachIndexed { index, row ->
+                            if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = AppUiTokens.CardPadding))
+                            HomeCourseRow(row, timeGutter, open)
                         }
                     }
                 }
@@ -114,16 +123,30 @@ private fun BeforeContent(hero: HomeHero, course: HomeCourseUi?) {
         val meta = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
     }
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text("${hero.hours}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(AppText.Home.HOUR, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
-        Text("${hero.minutes}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(AppText.Home.MINUTE, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
-        Text(AppText.Home.AFTER_CLASS, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 3.dp))
-    }
+    HeroCountdown(hero, includeHours = true, suffix = AppText.Home.AFTER_CLASS)
+}
+
+/** A single paragraph aligns digit/unit baselines and can reflow instead of clipping in a row. */
+@Composable
+private fun HeroCountdown(
+    hero: HomeHero,
+    includeHours: Boolean,
+    suffix: String,
+    prefix: String = "",
+    minuteUnit: String = AppText.Home.MINUTE,
+) {
+    val numberStyle = SpanStyle(fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    Text(buildAnnotatedString {
+        append(prefix)
+        if (includeHours) {
+            withStyle(numberStyle) { append(hero.hours.toString()) }
+            append(AppText.Home.HOUR)
+            append(' ')
+        }
+        withStyle(numberStyle) { append(hero.minutes.toString()) }
+        append(minuteUnit)
+        append(suffix)
+    }, color = Color.White.copy(alpha = 0.85f), style = MiuixTheme.textStyles.main.copy(fontSize = 13.sp, lineHeight = 48.sp))
 }
 
 @Composable
@@ -133,32 +156,15 @@ private fun JustBeforeContent(hero: HomeHero, course: HomeCourseUi?) {
         val meta = periodAndTime(hero) + if (course?.location.isNullOrBlank()) "" else " · ${course.location}"
         Text(meta, color = Color.White.copy(alpha = 0.9f), fontSize = 12.sp)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            if (course != null) {
-                Text(course.title.ifBlank { AppText.Common.UNTITLED }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                val sub = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
-                if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            // A room change can select B even when the next class is more than an hour away.
-            if (hero.totalMinutes >= 60) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text("${hero.hours}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text(AppText.Home.HOUR, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
-                    Text("${hero.minutes}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                    Text(AppText.Home.MINUTE, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                        modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
-                }
-                Text(AppText.Home.AFTER_CLASS, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-            } else {
-                Text("${hero.minutes}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-                Text(AppText.Home.MINUTES_LATER_START, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-            }
-        }
+    if (course != null) {
+        Text(course.title.ifBlank { AppText.Common.UNTITLED }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        val sub = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
+        if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
     }
+    // A room change can select this state even when the next class is more than an hour away.
+    val includeHours = hero.totalMinutes >= 60
+    HeroCountdown(hero, includeHours, suffix = if (includeHours) AppText.Home.AFTER_CLASS else AppText.Home.MINUTES_LATER_START,
+        minuteUnit = if (includeHours) AppText.Home.MINUTE else "")
 }
 
 @Composable
@@ -172,21 +178,8 @@ private fun InClassContent(hero: HomeHero, course: HomeCourseUi?) {
         val meta = listOf(course.location, course.teacher).filter { it.isNotBlank() }.joinToString(" · ")
         if (meta.isNotBlank()) Text(meta, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
     }
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(AppText.Home.CLASS_ENDS_IN_PREFIX, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 4.dp))
-        // Explicit bugfix: contiguous multi-period classes must not lose the hour component.
-        if (hero.totalMinutes >= 60) {
-            Text("${hero.hours}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text(AppText.Home.HOUR, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 4.dp, end = 6.dp))
-        }
-        Text("${hero.minutes}", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(AppText.Home.MINUTE, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 4.dp, end = 2.dp))
-        Text(AppText.Home.CLASS_ENDS_IN_SUFFIX, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 4.dp))
-    }
+    HeroCountdown(hero, includeHours = hero.totalMinutes >= 60,
+        prefix = AppText.Home.CLASS_ENDS_IN_PREFIX, suffix = AppText.Home.CLASS_ENDS_IN_SUFFIX)
     Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp))
         .background(Color.White.copy(alpha = 0.25f))) {
         Box(Modifier.fillMaxWidth(hero.progress ?: 0f).height(4.dp).clip(RoundedCornerShape(3.dp))
@@ -210,7 +203,7 @@ private fun LongGapContent(hero: HomeHero, today: List<HomeRow>, course: HomeCou
         Text(AppText.Home.longGapSubtitle(hero.remainingToday, course.start, course.title, course.location),
             color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         today.dropWhile { it.occurrence.occurrenceId != course?.occurrenceId }.take(2).forEach { row ->
             Box(Modifier.appSquircleClip(12.dp).background(Color.White.copy(alpha = 0.16f))
                 .padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -342,21 +335,20 @@ private fun NoPlanContent(action: (HomeAction) -> Unit) {
 }
 
 @Composable
-private fun HomeCourseRow(row: HomeRow, open: (HomeOccurrenceId) -> Unit) {
+private fun HomeCourseRow(row: HomeRow, timeGutter: Dp, open: (HomeOccurrenceId) -> Unit) {
     val course = row.occurrence
-    AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp), onClick = { open(course.occurrenceId) }) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.width(40.dp)) {
-                Text(row.start, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(row.end, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
-            Box(Modifier.width(3.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(course.accent.color()))
-            Column(Modifier.weight(1f)) {
-                Text(course.title.ifBlank { AppText.Common.UNTITLED }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                val meta = AppText.Home.periodLine(row.periodLabel, course.location, course.teacher)
-                if (meta.isNotBlank()) Text(meta, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { open(course.occurrenceId) }
+        .heightIn(min = AppUiTokens.TouchTarget).padding(horizontal = AppUiTokens.CardPadding, vertical = AppUiTokens.Gap),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(timeGutter)) {
+            Text(row.start, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text(row.end, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1, softWrap = false)
+        }
+        Box(Modifier.width(3.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(course.accent.color()))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(course.title.ifBlank { AppText.Common.UNTITLED }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            val meta = AppText.Home.periodLine(row.periodLabel, course.location, course.teacher)
+            if (meta.isNotBlank()) Text(meta, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
             if (row.isNext) {
                 Box(Modifier.appSquircleClip(10.dp).background(MiuixTheme.colorScheme.primaryContainer)
                     .padding(horizontal = 8.dp, vertical = 2.dp)) {

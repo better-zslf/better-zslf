@@ -73,8 +73,7 @@ fun DebugSettingsScreen(
     // A cleared list must not reopen an old confirmation when later records arrive.
     LaunchedEffect(entries.isEmpty()) { if (entries.isEmpty()) confirmClear = false }
     Screen(AppText.DevTools.TITLE, onBack, actions = {
-        Badge(modifier = Modifier.padding(end = AppUiTokens.PagePadding),
-            containerColor = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
+        Badge(containerColor = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
             contentColor = if (enabled) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary) {
             Text(if (enabled) AppText.DevTools.RECORDING_LABEL else AppText.DevTools.RECORDING_OFF_LABEL)
         }

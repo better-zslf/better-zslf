@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
@@ -50,7 +51,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
-import top.yukonga.miuix.kmp.basic.SmallTitle
 
 /** Shared mirrored back glyph for screen chrome and account-entry navigation. */
 val BackChevron: ImageVector = ImageVector.Builder(
@@ -83,6 +83,8 @@ object AppUiTokens {
     val CardPadding = 16.dp
     val Gap = 12.dp
     val SectionGap = 20.dp
+    val TouchTarget = 48.dp
+    val ToolbarHeight = 60.dp
     val CardRadius = 16.dp
     val FieldRadius = 14.dp
     val ButtonRadius = 26.dp
@@ -350,26 +352,16 @@ fun PasswordVisibilityIcon(visible: Boolean, onToggle: () -> Unit, modifier: Mod
     }
 }
 
-/**
- * The section heading above a settings group.
- *
- * Backed by Miuix `SmallTitle` rather than a hand-rolled `Row` + 17sp `Text`: the component is the
- * library's own grouping semantic, uses `onBackgroundVariant` for the muted tone, and carries the
- * 28dp/8dp inside margin the rest of the Miuix preference stack already assumes. Keeping our own
- * text here meant section headings sat on a different rhythm from the `ArrowPreference` rows below
- * them.
- *
- * [actionLabel] is an escape hatch for the few groups with an inline action; `SmallTitle` has no
- * trailing slot, so that variant keeps the row layout.
- */
+/** The parent owns the horizontal gutter, both above page cards and inside a card. */
 @Composable
 fun SectionTitle(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
-    if (actionLabel != null && onAction != null) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            TextButton(text = actionLabel, onClick = onAction)
+    val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val style = MiuixTheme.textStyles.title4
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = color, style = style, modifier = Modifier.weight(1f).semantics { heading() })
+        if (actionLabel != null && onAction != null) {
+            TextButton(text = actionLabel, onClick = onAction, minHeight = AppUiTokens.TouchTarget)
         }
-    } else {
-        SmallTitle(title)
     }
 }

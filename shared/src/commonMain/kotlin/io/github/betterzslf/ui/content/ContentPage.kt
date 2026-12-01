@@ -16,7 +16,6 @@ import io.github.betterzslf.platform.HtmlPanel
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.InfoBanner
-import io.github.betterzslf.ui.LocalNavigationBottomInset
 import io.github.betterzslf.ui.pageContentPadding
 import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.UiTone
@@ -40,7 +39,7 @@ fun ContentPage(graph: AppGraph, page: Route.Page, onOpen: (Route) -> Unit, onBa
         if (page.kind == "document") DocumentPage(source, page, onBack)
         else Screen(page.title.ifBlank { AppText.Content.CONTENT_TITLE }, onBack) { padding ->
             LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding),
-                contentPadding = pageContentPadding(padding, LocalNavigationBottomInset.current, LocalLayoutDirection.current)) {
+                contentPadding = pageContentPadding(padding, LocalLayoutDirection.current)) {
                 item { EmptyCard(AppText.Content.UNCONNECTED_CONTENT_PAGE) }
             }
         }
@@ -60,7 +59,7 @@ private fun DocumentPage(source: ContentSource, page: Route.Page, back: () -> Un
         PullToRefresh(state.loading, refresh, Modifier.fillMaxSize().consumeWindowInsets(padding),
             contentPadding = padding, refreshTexts = contentRefreshTexts()) {
             LazyColumn(Modifier.fillMaxSize().overScrollVertical(), overscrollEffect = null,
-                contentPadding = pageContentPadding(padding, LocalNavigationBottomInset.current, LocalLayoutDirection.current),
+                contentPadding = pageContentPadding(padding, LocalLayoutDirection.current),
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 if (state.loading && state.detail == null) item { LoadingItem() }
                 state.error?.let { error -> item { ContentError(AppText.Common.LOAD_FAILED, error.message, refresh) } }

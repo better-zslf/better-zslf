@@ -19,6 +19,13 @@ class NavigationLayoutPolicyTest {
             assertTrue(NavigationLayoutPolicy.useRail(width))
         }
     }
+    @Test fun compactNavigationOnlyOccupiesSpaceAtTheTabRootWithoutKeyboard() {
+        assertTrue(NavigationLayoutPolicy.showBottomBar(onTabRoot = true, useRail = false, imeVisible = false))
+        assertFalse(NavigationLayoutPolicy.showBottomBar(onTabRoot = true, useRail = false, imeVisible = true))
+        assertFalse(NavigationLayoutPolicy.showBottomBar(onTabRoot = true, useRail = true, imeVisible = false))
+        assertFalse(NavigationLayoutPolicy.showBottomBar(onTabRoot = false, useRail = false, imeVisible = false))
+    }
+
     @Test fun invalidSavedSelectionNeverInventsANewStack() {
         val stacks = stacks()
         val before = stacks.map { it.toList() }

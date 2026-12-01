@@ -14,24 +14,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.platform.LocalDensity
 import io.github.betterzslf.ui.AppCard
-
-/** One design row of the body grid: 12 periods of 35dp (Ardot 14:178 lineHeight 35). */
-private val ScheduleRowHeight: Dp = 35.dp
-/** Ardot 14:49 column header is 46x40 with a 1dp inner gap. */
-private val ScheduleHeaderHeight: Dp = 40.dp
-/** Ardot 14:177 axis is 24dp wide; the header row reserves the same gutter. */
-private val ScheduleAxisWidth: Dp = 24.dp
-/** Ardot 14:48 gap between the axis gutter and the first day column. */
-private val ScheduleColumnGap: Dp = 4.dp
 
 /**
  * The weekly board exactly as Ardot P39 draws it: a 24dp period axis, seven equal day
@@ -40,7 +30,17 @@ private val ScheduleColumnGap: Dp = 4.dp
  *
  * Columns always fit the available width -- the design has no horizontal scrolling -- so a
  * narrow screen shrinks the cards rather than the board; [ScheduleRootPage] switches to the
- * day list below 360dp, where 46dp columns would no longer fit readable text.
+ * day list when even the compact chrome cannot hold readable text.
+ *
+ * Two layout rules are load-bearing and both live in [ScheduleBoardGeometry] rather than in this
+ * composable:
+ *
+ * - The date row and the period grid share **one** column partition. The previous header used
+ *   `Arrangement.spacedBy` over seven weighted cells while the body used a separate weighted box,
+ *   so the seven dates drifted away from the columns they labelled (the first by 4dp, the last by
+ *   more), and nothing in the file made that visible.
+ * - A block's line count comes from its measured height. Hard-coding "3 lines for a two-period
+ *   block" drew text outside the card on a phone.
  */
 @Composable
 public fun ScheduleWeekBoard(
@@ -65,77 +65,104 @@ public fun ScheduleWeekBoard(
     // highlight and the content merged into one blue block and the column stopped reading as
     // "today". A neutral grey marks the column without competing with what is drawn inside it.
     val todayColumn = if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.04f)
-    // Ardot 14:190 draws every non-today column fully transparent inside the white card.
-    val gridSurface = Color.Transparent
-    val dayWeight = 1f / visibleDays.size
+    val fontScale = LocalDensity.current.fontScale
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ScheduleColumnGap)) {
-            Spacer(Modifier.width(ScheduleAxisWidth))
-            for (day in visibleDays) {
-                val date = scheduleDateForWeek(snapshot, week, day)
-                val isToday = day == today
-                Column(
-                    Modifier.weight(dayWeight).height(ScheduleHeaderHeight).clip(RoundedCornerShape(8.dp))
-                        .background(if (isToday) todayColumn else gridSurface),
-                    verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        AppText.Schedule.shortDayLabel(day),
-                        fontSize = 12.sp,
-                        color = if (isToday) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    if (date != null) {
-                        Text(
-                            AppText.Schedule.dayOfMonth(date.day),
-                            fontSize = 14.sp,
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth()) {
-            // Period axis: fixed 24dp, one number per 35dp row, Ardot 14:177.
-            Column(Modifier.width(ScheduleAxisWidth)) {
-                for (period in 1..12) {
-                    Box(Modifier.fillMaxWidth().height(ScheduleRowHeight), contentAlignment = Alignment.Center) {
-                        Text(AppText.Schedule.axisPeriod(period), fontSize = 9.sp,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
-            }
-            Spacer(Modifier.width(ScheduleColumnGap))
-            // Body: the visible columns share one baseline, blocks absolutely offset by period.
-            BoxWithConstraints(Modifier.weight(1f).height(ScheduleRowHeight * 12)) {
-                val columnWidth = maxWidth / visibleDays.size
-                Row(Modifier.fillMaxSize()) {
-                    for (day in visibleDays) {
-                        Box(
-                            Modifier.weight(dayWeight).fillMaxHeight()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (day == today) todayColumn else gridSurface),
-                        )
-                    }
-                }
-                blocks.forEach { block ->
-                    // Column order, not the ISO weekday, decides the horizontal offset.
-                    val column = visibleDays.indexOf(block.day).coerceAtLeast(0)
-                    ScheduleBoardCard(
-                        block = block,
-                        modifier = Modifier
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // Everything below is derived from the measured board width, so a rotation, a rail, or a
+        // font-scale change re-partitions the columns instead of leaving a stale partition behind.
+        val boardWidth = maxWidth.value
+        val geometry = ScheduleBoardGeometry.forBoard(boardWidth, visibleDays.size)
+        val columnWidth = geometry.columnWidthDp(boardWidth, visibleDays.size).dp
+        val axisGap = geometry.axisGapDp.dp
+
+        Column(Modifier.fillMaxWidth()) {
+            // Date row. It is a Box of the full board width with each cell placed at
+            // `columnStartDp`, exactly like the course blocks below -- not a Row of weighted cells
+            // with its own gap arithmetic. That is the whole fix for the drifted dates: there is
+            // now one column partition in the file, so the two rows cannot disagree.
+            Box(Modifier.fillMaxWidth().height(geometry.headerHeightDp.dp)) {
+                visibleDays.forEachIndexed { index, day ->
+                    val date = scheduleDateForWeek(snapshot, week, day)
+                    val isToday = day == today
+                    Column(
+                        Modifier
+                            .offset(x = geometry.columnStartDp(boardWidth, visibleDays.size, index).dp)
                             .width(columnWidth)
-                            .height(ScheduleRowHeight * block.spanRows)
-                            .offset(x = columnWidth * column, y = ScheduleRowHeight * (block.startRow - 1))
-                            .padding(horizontal = 1.dp, vertical = 1.dp),
-                        periods = periods,
-                        onOpen = {
-                            onOpen(listOf(block.course) + blocks.filter { it.day == block.day && it.startRow == block.startRow && it.course.id != block.course.id }.map { it.course })
-                        },
-                    )
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(8.dp))
+                            // Ardot 14:190 draws every non-today column fully transparent.
+                            .background(if (isToday) todayColumn else Color.Transparent),
+                        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            AppText.Schedule.shortDayLabel(day),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            color = if (isToday) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        if (date != null) {
+                            Text(
+                                AppText.Schedule.dayOfMonth(date.day),
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(geometry.headerGapDp.dp))
+            Row(Modifier.fillMaxWidth()) {
+                // Period axis: fixed gutter, one number per row, Ardot 14:177.
+                Column(Modifier.width(geometry.axisWidthDp.dp)) {
+                    for (period in 1..12) {
+                        Box(Modifier.fillMaxWidth().height(geometry.rowHeightDp.dp), contentAlignment = Alignment.Center) {
+                            Text(AppText.Schedule.axisPeriod(period), fontSize = 9.sp, maxLines = 1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        }
+                    }
+                }
+                Spacer(Modifier.width(axisGap))
+                // Body: the day columns share one baseline; blocks are offset by period.
+                Box(Modifier.weight(1f).height(geometry.rowHeightDp.dp * 12)) {
+                    // Column offsets are relative to the columns area, so the axis gutter is
+                    // subtracted once here rather than being re-derived per cell.
+                    val columnOffset = { index: Int -> columnWidth * index }
+                    // Column tints use the same offsets as the course blocks below, so a highlight
+                    // and the card drawn on it can never disagree about which column is which.
+                    visibleDays.forEachIndexed { index, day ->
+                        if (day == today) {
+                            Box(
+                                Modifier
+                                    .offset(x = columnOffset(index))
+                                    .width(columnWidth)
+                                    .fillMaxHeight()
+                                    .padding(geometry.blockInsetDp.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(todayColumn),
+                            )
+                        }
+                    }
+                    blocks.forEach { block ->
+                        // Column order, not the ISO weekday, decides the horizontal offset.
+                        val column = visibleDays.indexOf(block.day).coerceAtLeast(0)
+                        ScheduleBoardCard(
+                            block = block,
+                            geometry = geometry,
+                            fontScale = fontScale,
+                            modifier = Modifier
+                                .offset(x = columnOffset(column), y = geometry.rowHeightDp.dp * (block.startRow - 1))
+                                .width(columnWidth)
+                                .height(geometry.rowHeightDp.dp * block.spanRows)
+                                .padding(geometry.blockInsetDp.dp),
+                            periods = periods,
+                            onOpen = {
+                                onOpen(listOf(block.course) + blocks.filter { it.day == block.day && it.startRow == block.startRow && it.course.id != block.course.id }.map { it.course })
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -156,6 +183,8 @@ public fun scheduleVisibleDays(hidden: Set<Int>): List<Int> {
 @Composable
 private fun ScheduleBoardCard(
     block: ScheduleBoardBlock,
+    geometry: ScheduleBoardGeometry,
+    fontScale: Float,
     modifier: Modifier,
     periods: List<SchedulePeriod>,
     onOpen: () -> Unit,
@@ -169,6 +198,12 @@ private fun ScheduleBoardCard(
         block.course.location,
         if (block.running) AppText.Schedule.IN_PROGRESS else "",
     ).filter { it.isNotBlank() }.joinToString(", ")
+    // Computed from the real box, so a short period drops the location line instead of drawing it
+    // outside the card, and a tall one keeps every line the user can read.
+    val plan = remember(block.spanRows, block.running, fontScale, geometry) {
+        geometry.textPlan(block.spanRows, block.running, fontScale)
+    }
+    val showLocation = plan.metaLines > 0 && block.course.location.isNotBlank()
 
     // §9.1 / §10.2: the in-progress block carries the design's red running outline in addition
     // to its readable 进行中 label, so the state is not signalled by colour alone.
@@ -176,36 +211,37 @@ private fun ScheduleBoardCard(
     AppCard(
         modifier = cardModifier.semantics { contentDescription = description },
         cornerRadius = 8.dp,
-        insideMargin = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
+        insideMargin = PaddingValues(vertical = geometry.cardPaddingVerticalDp.dp,
+            horizontal = geometry.cardPaddingHorizontalDp.dp),
         showIndication = true,
         onClick = onOpen,
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(color = palette.background),
     ) {
         Column(
             Modifier.fillMaxHeight().clip(shape),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(geometry.lineGapDp.dp),
         ) {
             Text(
                 block.course.title.ifBlank { AppText.Common.UNTITLED },
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
-                lineHeight = 12.sp,
-                maxLines = if (block.spanRows >= 2) 3 else 2,
+                lineHeight = geometry.titleLineHeightSp.sp,
+                maxLines = plan.titleLines,
                 overflow = TextOverflow.Ellipsis,
                 color = palette.title,
             )
-            if (block.course.location.isNotBlank()) {
+            if (showLocation) {
                 Text(
                     block.course.location,
                     fontSize = 9.sp,
-                    lineHeight = 11.sp,
-                    maxLines = if (block.spanRows >= 3) 2 else 1,
+                    lineHeight = geometry.metaLineHeightSp.sp,
+                    maxLines = plan.metaLines,
                     overflow = TextOverflow.Ellipsis,
                     color = palette.meta,
                 )
             }
-            if (block.running) {
-                Text(AppText.Schedule.IN_PROGRESS, fontSize = 9.sp, lineHeight = 11.sp,
+            if (plan.runningLabel) {
+                Text(AppText.Schedule.IN_PROGRESS, fontSize = 9.sp, lineHeight = geometry.metaLineHeightSp.sp,
                     fontWeight = FontWeight.Medium, color = palette.meta, maxLines = 1)
             }
         }

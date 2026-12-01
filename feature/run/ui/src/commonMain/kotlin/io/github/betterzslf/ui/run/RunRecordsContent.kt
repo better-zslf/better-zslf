@@ -35,7 +35,7 @@ fun RunRecordsContent(
                     AppText.Run.SELECT_FROM_MY_TASKS, { dispatch(RunListUiEvent.SELECT_TASKS) })
             }
         } else {
-            val listPadding = pageContentPadding(padding, LocalNavigationBottomInset.current, LocalLayoutDirection.current)
+            val listPadding = pageContentPadding(padding, LocalLayoutDirection.current)
             PullToRefresh(state.loading, { dispatch(RunListUiEvent.REFRESH) }, modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
                 contentPadding = padding, refreshTexts = appRefreshTexts()) {
                 LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {

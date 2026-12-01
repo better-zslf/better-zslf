@@ -79,7 +79,7 @@ private fun ProfileOwnerScreen(graph: AppGraph, epoch: Long, open: (Route) -> Un
     // Explicit page read, once on entry; no per-resume reload and no automatic image retry.
     LaunchedEffect(controller) { controller.refresh() }
     Screen(AppText.Navigation.PROFILE, actions = {
-        TextButton(AppText.Common.REFRESH, enabled = !state.loading, onClick = controller::refresh)
+        TextButton(AppText.Common.REFRESH, enabled = !state.loading, minHeight = AppUiTokens.TouchTarget, onClick = controller::refresh)
     }) { padding ->
         PageList(padding) {
             item("identity") {

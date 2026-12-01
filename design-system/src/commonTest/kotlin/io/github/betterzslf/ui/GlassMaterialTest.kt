@@ -62,11 +62,10 @@ class GlassMaterialTest {
         assertTrue(GlassShadows.Float.dispersion > 0f)
     }
 
-    @Test fun navigationBarHeightFollowsTheComponentDefault() {
-        // GlassNavigationBarDefaults.Height is 54dp, deliberately shorter than the 64dp pill this
-        // project hand-rolled. Recording it here makes an accidental divergence obvious.
-        assertEquals(54.dp, AppGlassTokens.NavigationHeight)
-        assertTrue(AppGlassTokens.NavigationHeight >= 48.dp, "must still clear the touch-target floor")
+    @Test fun navigationBarKeepsRoomForBothIconAndLabel() {
+        // The app deliberately measures a 64dp pill instead of the library's 54dp minimum.
+        assertEquals(64.dp, AppGlassTokens.NavigationHeight)
+        assertTrue(AppGlassTokens.NavigationHeight >= AppUiTokens.TouchTarget)
     }
 
     @Test fun handAuthoredCardMaterialStillMeetsTheContrastFloor() {

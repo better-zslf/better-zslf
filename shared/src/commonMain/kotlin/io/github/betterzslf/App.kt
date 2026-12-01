@@ -2,18 +2,13 @@ package io.github.betterzslf
 
 import io.github.betterzslf.core.text.AppText
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.core.net.ApiClient
 import io.github.betterzslf.core.storage.SessionStore
@@ -514,6 +509,8 @@ fun App(platform: PlatformServices = remember { createPlatformServices() }, grap
     }
 }
 
+private val BottomNavigationGap = 12.dp
+
 @Composable
 private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, stacks: List<NavBackStack>, onAccountRecovery: () -> Unit) {
     val stack = NavigationLayoutPolicy.stackFor(stacks, selected)
@@ -530,50 +527,38 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
     // stroke weight is tuned for opaque cards; on a glass bar it reads heavy next to the material.
     val icons = listOf(MiuixIcons.Glass.HomeOutline, MiuixIcons.Glass.Weeks, MiuixIcons.Glass.Carrier,
         MiuixIcons.Glass.GridView, MiuixIcons.Glass.Contacts)
-    val showBottomNavigation = stack.lastOrNull() is Route.TabRoot
-    // Miuix measures the whole bottomBar before composing its body. Its padding includes the
-    // pill, outer spacing and system navigation area, unlike measuring inside padding modifiers.
+    val onTabRoot = stack.lastOrNull() is Route.TabRoot
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val useRail = NavigationLayoutPolicy.useRail(maxWidth.value)
-        // The floating bar samples the page beneath it through this recorded layer.
-        val barBackdrop = rememberLayerBackdrop()
-        val isDark = appDarkSurface()
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val showBottomNavigation = NavigationLayoutPolicy.showBottomBar(onTabRoot, useRail, imeVisible)
         val glassItems = remember(icons, titles) {
             icons.indices.map { index -> GlassNavigationItem(icon = icons[index], label = titles[index]) }
         }
         Scaffold(containerColor = MiuixTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
-            if (!useRail && showBottomNavigation) {
-                Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
-                    // OS4 glass bar (Ardot 24:22 ④): the drag indicator, its edge springs, press
-                    // scaling and the lit rim are all owned by the component. The previous
-                    // hand-rolled pill could not express any of that without ~250 lines of our own
-                    // gesture and accessibility code.
-                    GlassNavigationBar(
-                        items = glassItems,
-                        selectedIndex = activeTab,
-                        onSelect = { index -> onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
-                        backdrop = barBackdrop,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = topBarGlassStyle(),
-                        material = appBarGlassMaterial(isDark),
-                        stroke = appGlassStroke(isDark),
-                        shadow = AppGlassFloatShadow,
-                        height = AppGlassTokens.NavigationHeight,
-                        defaultWindowInsetsPadding = false,
-                    )
+                if (showBottomNavigation) {
+                    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                        .padding(horizontal = AppUiTokens.PagePadding, vertical = BottomNavigationGap)) {
+                        // Keep the pill and its interactive indicator, but don't sample or obscure list rows.
+                        GlassNavigationBar(
+                            items = glassItems,
+                            selectedIndex = activeTab,
+                            onSelect = { index -> onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
+                            backdrop = null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shadow = AppGlassFloatShadow,
+                            height = AppGlassTokens.NavigationHeight,
+                            defaultWindowInsetsPadding = false,
+                        )
+                    }
                 }
-            }
-        }) { padding ->
-            // Reserve the complete measured bar only on tab roots. Overlay padding is not applied
-            // to this pane, so do not mark its safe areas consumed before a child actually uses them.
-            val overlayInset = navigationOverlayInset(padding, showBottomNavigation && !useRail)
-            CompositionLocalProvider(LocalNavigationBottomInset provides overlayInset) {
-            Row(Modifier.fillMaxSize().clipToBounds()) {
+            }) { padding ->
+            // The measured bar is outside the pane, so even mid-scroll no row sits under the
+            // glass. Consume the measured bottom edge as it already includes the system area.
+            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).clipToBounds()) {
                 if (useRail) NavigationRail(
                     modifier = Modifier.fillMaxHeight(),
-                    // Miuix supplies a default ScrollState for its item column. Passing it
-                    // explicitly only expresses scrolling intent; it is not a clipping fix.
                     scrollState = rememberScrollState(),
                     defaultWindowInsetsPadding = true,
                 ) {
@@ -582,16 +567,10 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                             onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) }, icon = icons[index], label = title)
                     }
                 }
-                // The rail already moves this pane past logical Start cutout/side-navigation insets.
-                // Top/End/Bottom remain unconsumed for each page's own Scaffold; no double safe area.
+                // Keep the page host stable between rail/compact mode and while the IME opens.
                 val railConsumedInsets = if (useRail) WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
                     else WindowInsets(0, 0, 0, 0)
-                // `layerBackdrop` records this pane so the floating pill above it can actually glass
-                // over the page: without a captured layer the blur would have nothing to sample and
-                // the bar would have to fall back to an opaque fill.
-                Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds()
-                    .layerBackdrop(barBackdrop).background(MiuixTheme.colorScheme.surface)) {
-                    // One stable host for both layouts: resizing changes chrome, never the tab's owner.
+                Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds()) {
                     NavDisplay(backStack = stack, modifier = Modifier.fillMaxSize().clipToBounds(),
                         onBack = { if (stack.size > 1) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,
                         effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
@@ -600,7 +579,7 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                                 0 -> HomePage(graph, open)
                                 1 -> ScheduleRootPage(graph, open)
                                 2 -> CampusNetworkFeaturePage(graph, onBack = null,
-                                    onOpenDormSignIn = { open(Route.Page("dormnetwork", title = io.github.betterzslf.core.text.AppText.Auth.ENTRY_DORM_LINK)) })
+                                    onOpenDormSignIn = { open(Route.Page("dormnetwork", title = AppText.Auth.ENTRY_DORM_LINK)) })
                                 3 -> {
                                     val contribution = graph.contributions
                                     val directory = remember(contribution) { ServiceDirectory(contribution) }
@@ -615,7 +594,6 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                         navigation.registerEntries(this, open, { stack.removeLastOrNull() })
                     }
                 }
-            }
             }
         }
     }

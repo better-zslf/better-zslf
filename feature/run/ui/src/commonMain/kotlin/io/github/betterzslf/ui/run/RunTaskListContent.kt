@@ -33,7 +33,7 @@ fun RunTaskListContent(
     Screen(AppText.Navigation.CAMPUS_RUN,
         onBack = if (controls.canGoBack) ({ dispatch(RunListUiEvent.BACK) }) else null,
         actions = { TextButton(AppText.Run.LOCAL_RECORD_TITLE, onClick = { dispatch(RunListUiEvent.LOCAL_TRACKER) }) }) { padding ->
-        val contentPadding = pageContentPadding(padding, LocalNavigationBottomInset.current, LocalLayoutDirection.current)
+        val contentPadding = pageContentPadding(padding, LocalLayoutDirection.current)
         PullToRefresh(state.loading, { dispatch(RunListUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
             refreshTexts = appRefreshTexts()) {

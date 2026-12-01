@@ -10,6 +10,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,8 @@ import io.github.betterzslf.ui.InfoBanner
 import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
+import io.github.betterzslf.ui.appRefreshTexts
+import io.github.betterzslf.ui.pageContentPadding
 import io.github.betterzslf.ui.primaryTextActionColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -78,14 +82,13 @@ fun CampusNetworkContent(
         onBack = if (controls.canGoBack) ({ onEvent(CampusNetworkUiEvent.BACK) }) else null,
         actions = {
             TextButton(AppText.Common.REFRESH, enabled = !state.busy && state.phase != CampusPasswordPhase.SESSION_CHANGED,
-                onClick = { onEvent(CampusNetworkUiEvent.REFRESH) })
+                minHeight = AppUiTokens.TouchTarget, onClick = { onEvent(CampusNetworkUiEvent.REFRESH) })
         }) { padding ->
-        val listPadding = io.github.betterzslf.ui.pageContentPadding(padding, io.github.betterzslf.ui.LocalNavigationBottomInset.current,
-            androidx.compose.ui.platform.LocalLayoutDirection.current, AppUiTokens.FormPadding)
+        val listPadding = pageContentPadding(padding, LocalLayoutDirection.current)
         PullToRefresh(state.loading, { onEvent(CampusNetworkUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
-            refreshTexts = io.github.betterzslf.ui.appRefreshTexts()) {
-            LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = listPadding,
+            refreshTexts = appRefreshTexts()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 item("connection") {
                     val connection = campusConnectionState(portal, controls.sessionBound)
@@ -269,21 +272,37 @@ private fun CampusConnectionCard(
         CampusConnectionState.Online, CampusConnectionState.Failed -> ""
         CampusConnectionState.NotOnCampus -> AppText.CampusNetwork.STATUS_NOT_ON_CAMPUS_HINT
     }
-    AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
-        insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state == CampusConnectionState.Connecting) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-            else Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                val hint = detail.ifBlank { defaultHint }
-                if (hint.isNotBlank()) Text(hint, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val actions = listOfNotNull(
+        onSignIn?.let { AppText.CampusNetwork.ACTION_SIGN_IN to it },
+        if (primary != null && onPrimary != null) primary to onPrimary else null,
+    )
+    val actionButtons: @Composable (Modifier) -> Unit = { modifier ->
+        actions.forEach { (label, action) ->
+            TextButton(label, onClick = action, modifier = modifier, minHeight = AppUiTokens.TouchTarget,
+                cornerRadius = AppUiTokens.ButtonRadius)
+        }
+    }
+    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(AppUiTokens.CardPadding)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // Leave the text its full line width when the button would crowd the status and hint.
+            val stackActions = actions.isNotEmpty() &&
+                (actions.size > 1 || maxWidth < 260.dp || LocalDensity.current.fontScale > 1.25f)
+            Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                        if (state == CampusConnectionState.Connecting) CircularProgressIndicator(modifier = Modifier.fillMaxSize(), strokeWidth = 2.dp)
+                        else Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        val hint = detail.ifBlank { defaultHint }
+                        if (hint.isNotBlank()) Text(hint, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }
+                    if (!stackActions) actionButtons(Modifier)
+                }
+                if (stackActions) actionButtons(Modifier.fillMaxWidth())
             }
-            onSignIn?.let { open -> TextButton(text = AppText.CampusNetwork.ACTION_SIGN_IN, onClick = open,
-                minHeight = 36.dp, cornerRadius = AppUiTokens.ButtonRadius) }
-            if (primary != null && onPrimary != null) TextButton(text = primary, onClick = onPrimary,
-                minHeight = 36.dp, cornerRadius = AppUiTokens.ButtonRadius)
         }
     }
 }

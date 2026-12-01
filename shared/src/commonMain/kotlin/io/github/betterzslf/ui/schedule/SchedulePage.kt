@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +24,7 @@ import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
@@ -93,9 +95,17 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
     val openBinding = { onOpen(scheduleRoute(ScheduleRoutes.BIND, "password")) }
     val openTermWeek = { onOpen(scheduleRoute(ScheduleRoutes.TERMS)) }
     val openManagement = { onOpen(scheduleRoute(ScheduleRoutes.MANAGE)) }
+    val refresh: () -> Unit = { scope.launch { runtime.refresh() } }
 
     Screen(AppText.Schedule.TITLE, actions = {
-        IconButton(onClick = openManagement) {
+        if (body == ScheduleBody.SCHEDULE) {
+            IconButton(onClick = refresh, enabled = !state.busy,
+                minWidth = AppUiTokens.TouchTarget, minHeight = AppUiTokens.TouchTarget) {
+                Icon(MiuixIcons.Refresh, contentDescription = AppText.Common.REFRESH,
+                    tint = if (state.busy) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface)
+            }
+        }
+        IconButton(onClick = openManagement, minWidth = AppUiTokens.TouchTarget, minHeight = AppUiTokens.TouchTarget) {
             Icon(MiuixIcons.Tune, contentDescription = AppText.Schedule.MANAGE,
                 tint = MiuixTheme.colorScheme.onSurface)
         }
@@ -106,9 +116,7 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
             if (snapshot != null && body == ScheduleBody.SCHEDULE) {
                 ScheduleWeekScreenContent(
                     snapshot = snapshot, state = state, dayList = dayList, now = now,
-                    hiddenDays = hiddenDays,
-                    padding = padding, openTermWeek = openTermWeek,
-                    openDetail = onOpen, refresh = { scope.launch { runtime.refresh() } },
+                    hiddenDays = hiddenDays, padding = padding, openTermWeek = openTermWeek, openDetail = onOpen,
                 )
             } else {
                 PageList(padding) {
@@ -131,7 +139,7 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
                         ScheduleBody.NO_CACHE -> {
                             item("schedule-no-cache") { InfoBanner(AppText.Schedule.NO_CACHE, tone = UiTone.Neutral) }
                             item("schedule-no-cache-refresh") { PrimaryAction(AppText.Common.REFRESH, enabled = !state.busy,
-                                onClick = { scope.launch { runtime.refresh() } }) }
+                                onClick = refresh) }
                         }
                         ScheduleBody.SCHEDULE -> Unit
                     }
@@ -152,7 +160,6 @@ private fun ScheduleWeekScreenContent(
     padding: PaddingValues,
     openTermWeek: () -> Unit,
     openDetail: (Route) -> Unit,
-    refresh: () -> Unit,
 ) {
     val mappedToday = remember(snapshot, state.selectedWeek, now) {
         (1..7).firstOrNull { scheduleDateForWeek(snapshot, state.selectedWeek, it) == scheduleSchoolDate(now) }
@@ -205,13 +212,6 @@ private fun ScheduleWeekScreenContent(
         }
         if (snapshot.remarks.isNotEmpty()) item("schedule-remarks-title") { SectionTitle(AppText.Schedule.REMARKS) }
         itemsIndexed(snapshot.remarks, key = { index, _ -> "remark:$index" }) { _, remark -> SchedulePanel { Text(remark) } }
-        // The board itself is the primary body, so refresh is a quiet full-width row rather
-        // than a toolbar action the design does not draw. Trailing spacer keeps it clear of
-        // the floating tab pill, which overlays the scroll viewport.
-        item("schedule-footer-actions") {
-            TextButton(AppText.Common.REFRESH, enabled = !state.busy, onClick = refresh, modifier = Modifier.fillMaxWidth())
-        }
-        item("schedule-footer-inset") { Spacer(Modifier.height(AppUiTokens.SectionGap)) }
     }
 }
 
@@ -261,17 +261,17 @@ private fun ScheduleHeader(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.appSquircleClip(18.dp)
+            Modifier.heightIn(min = AppUiTokens.TouchTarget).appSquircleClip(AppUiTokens.ButtonRadius)
                 .background(MiuixTheme.colorScheme.primary)
-                .semantics(mergeDescendants = true) { contentDescription = AppText.Schedule.weekLabel(week) }
+                .clickableNoRipple(onWeekClick)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(AppText.Schedule.weekLabel(week), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onPrimary, modifier = Modifier.clickableNoRipple(onWeekClick))
+                color = MiuixTheme.colorScheme.onPrimary)
             Text("▾", fontSize = 11.sp, color = MiuixTheme.colorScheme.onPrimary,
-                modifier = Modifier.clickableNoRipple(onWeekClick))
+                modifier = Modifier.clearAndSetSemantics { })
         }
         Text(
             when {

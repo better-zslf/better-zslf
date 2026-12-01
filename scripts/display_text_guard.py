@@ -13,11 +13,9 @@ androidApp/src/main/kotlin/**/*.kt and iosApp/Sources/**/*.swift. The V2 modules
 core/text, core/run-model, core/logging, core/network-session, design-system, feature/run/api,
 feature/services/{presentation,ui}, platform-ui/readonly-map and the extracted
 schedule/{api,domain,data}, home/{presentation,ui}, update/{domain,data,presentation,ui}
-require commonMain/kotlin and also scan any
-additional src/*Main/kotlin production roots. Legacy shared common roots stay;
-retired standardMain/proMain are no longer required but are scanned if present
-(architecture guard rejects production source reintroduction). Only the exact
-core/text module AppText.kt is
+require commonMain/kotlin and also scan additional src/*Main/kotlin production
+roots. Legacy shared core and retired standardMain/proMain roots are scanned if
+present, but are not required. Only the exact core/text module AppText.kt is
 catalog-excluded; a copy at the old path is scanned. Resources and tests are not
 included, and every explicitly required scope directory must exist.
 Offsets are Python string offsets, end-exclusive; line/column are one-based.
@@ -73,14 +71,14 @@ MODULE_ROOTS = ("core/text", "core/run-model", "core/logging", "core/network-ses
                 "feature/content/domain", "feature/content/data", "feature/content/presentation")
 MODULE_KOTLIN_PREFIXES = tuple(module + ("/src/androidMain/kotlin/" if module == "platform/storage" else "/src/commonMain/kotlin/") for module in MODULE_ROOTS)
 CATALOG_PATH = "core/text/src/commonMain/kotlin/io/github/betterzslf/core/text/AppText.kt"
-SCOPE_PREFIXES = tuple(KOTLIN_BASE + name + "/" for name in ("ui", "core", "feature", "data", "platform"))
+SCOPE_PREFIXES = tuple(KOTLIN_BASE + name + "/" for name in ("ui", "feature", "data", "platform"))
 C_KOTLIN_PREFIXES = tuple("shared/src/" + name + "/kotlin/" for name in ("androidMain", "iosMain", "jvmMain")) + (
     "androidApp/src/main/kotlin/",
     "desktopApp/src/jvmMain/kotlin/",
 )
 RETIRED_KOTLIN_PREFIXES = tuple("shared/src/" + name + "/kotlin/" for name in ("standardMain", "proMain"))
 OPTIONAL_KOTLIN_PREFIXES = RETIRED_KOTLIN_PREFIXES + (
-    KOTLIN_BASE + "edition/", "platform/android-host/src/main/kotlin/",
+    KOTLIN_BASE + "core/", KOTLIN_BASE + "edition/", "platform/android-host/src/main/kotlin/",
 )
 SWIFT_PREFIX = "iosApp/Sources/"
 TOKEN_KINDS = frozenset(("string", "raw_string", "char"))

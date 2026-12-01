@@ -563,7 +563,7 @@ class GuardExceptionTests(unittest.TestCase):
         self.ui_path = "shared/src/commonMain/kotlin/io/github/betterzslf/ui/Sample.kt"
         self.app_path = "shared/src/commonMain/kotlin/io/github/betterzslf/App.kt"
         self.allowlist = self.root / "scripts/display-text-exceptions.json"
-        for name in ("core", "feature", "data", "platform"):
+        for name in ("feature", "data", "platform"):
             (self.root / "shared/src/commonMain/kotlin/io/github/betterzslf" / name).mkdir(parents=True)
         for prefix, _ in (*PHASE_C_ROOTS, *EDITION_ROOTS):
             (self.root / prefix).mkdir(parents=True)
@@ -821,7 +821,7 @@ class GuardExceptionTests(unittest.TestCase):
         self.write("shared/src/commonMain/kotlin/io/github/betterzslf/feature/B.kt", 'val x = "功能"')
         result = self.run_guard()
         self.assertEqual(result.files_scanned, 5)
-        self.assertEqual([v["source"] for v in result.violations], ['"界面"', '"核心"', '"功能"'])
+        self.assertCountEqual([v["source"] for v in result.violations], ['"界面"', '"核心"', '"功能"'])
 
     def test_app_is_always_in_scope(self):
         self.write(self.ui_path, "val x = Unit")
@@ -894,9 +894,18 @@ class GuardExceptionTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual([(e["code"], e["path"]) for e in result.errors], [("lexical_error", graph)])
 
+    def test_absent_legacy_shared_core_is_allowed_but_existing_core_is_checked(self):
+        self.write(self.ui_path, "val label = Unit\n")
+        prefix = "shared/src/commonMain/kotlin/io/github/betterzslf/core/"
+        self.assertFalse((self.root / prefix).exists())
+        self.assertTrue(self.run_guard().ok)
+        path = prefix + "Restored.kt"
+        self.write(path, 'val label = "显示"\n')
+        self.assertEqual([v["path"] for v in self.run_guard().violations], [path])
+
     def test_phase_b_missing_directories_fail_closed(self):
         self.write(self.ui_path, "val label = Unit\n")
-        for name in ("core", "feature", "data", "platform"):
+        for name in ("feature", "data", "platform"):
             path = "shared/src/commonMain/kotlin/io/github/betterzslf/" + name + "/"
             (self.root / path).rmdir()
             result = self.run_guard()

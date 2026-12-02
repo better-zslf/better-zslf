@@ -3,6 +3,7 @@ package io.github.betterzslf.feature.schedule
 import io.github.betterzslf.core.text.AppText
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 /**
  * The timetable's "live" state for the ongoing notification / Android 16 Live Update.
@@ -206,8 +207,8 @@ object ScheduleLiveClock {
 
     /** Epoch millis -> "HH:mm" in the school time zone. */
     fun format(epochMillis: Long): String = runCatching {
-        val local = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMillis)
-            .toLocalDateTime(kotlinx.datetime.TimeZone.of(SCHEDULE_TIME_ZONE_ID))
+        val local = Instant.fromEpochMilliseconds(epochMillis)
+            .toLocalDateTime(TimeZone.of(SCHEDULE_TIME_ZONE_ID))
         val hour = local.hour.toString().padStart(2, '0')
         val minute = local.minute.toString().padStart(2, '0')
         return "$hour:$minute"

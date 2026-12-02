@@ -17,11 +17,11 @@ import android.os.Build
 import android.os.PowerManager
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.text.AppText.NativeSchedule
-import io.github.betterzslf.feature.schedule.SCHEDULE_TIME_ZONE_ID
+import io.github.betterzslf.feature.schedule.ScheduleLiveBlock
+import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.scheduleNextBoundaryMillis
 import io.github.betterzslf.feature.schedule.scheduleOccurrences
-import io.github.betterzslf.feature.schedule.scheduleUndatedCourseCount
-import io.github.betterzslf.feature.schedule.validateSchedulePeriods
+import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import io.github.betterzslf.platform.ScheduleNativeCapabilities
 import io.github.betterzslf.platform.ScheduleNativeOccurrence
 import io.github.betterzslf.platform.ScheduleNativeOpenRequest
@@ -33,6 +33,7 @@ import io.github.betterzslf.platform.scheduleNativeDeliveryDue
 import io.github.betterzslf.platform.scheduleNativeDueArmedIds
 import io.github.betterzslf.platform.ScheduleNativeReminderPlan
 import io.github.betterzslf.platform.scheduleNativeFutureReminders
+import io.github.betterzslf.platform.scheduleNativeLiveRefresh
 import io.github.betterzslf.platform.scheduleNativeRedact
 import io.github.betterzslf.platform.scheduleNativeRevisionValid
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,9 +43,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private const val DAY = 86_400_000L
-/** Granularity of the live card's progress bar while a class is running. */
-private const val MINUTE_MILLIS = 60_000L
 private const val FUTURE_DAYS = 14L
+private const val SCHEDULE_LIVE_PROGRESS_PATH = "live-progress"
 private const val MAX_ALARMS = 128
 private const val CHANNEL = "schedule_lessons_v1"
 private const val TAG_PREFIX = "schedule.lesson:"
@@ -122,14 +122,18 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         })
     }
+    private fun appNotificationsAllowed(): Boolean =
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
+            notifications.areNotificationsEnabled()
+
     private fun readCapabilities(): ScheduleNativeCapabilities {
         ensureChannel()
         val power = requireNotNull(context.getSystemService(PowerManager::class.java))
         val activity = requireNotNull(context.getSystemService(ActivityManager::class.java))
         return ScheduleNativeCapabilities(
             supported = true,
-            notificationsGranted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
-                notifications.areNotificationsEnabled() && notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE,
+            notificationsGranted = appNotificationsAllowed() &&
+                notifications.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE,
             exactAlarmsAllowed = alarms.canScheduleExactAlarms(),
             batteryRestricted = activity.isBackgroundRestricted || power.isPowerSaveMode || !power.isIgnoringBatteryOptimizations(context.packageName),
             pinWidgetsSupported = AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported,
@@ -171,8 +175,8 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         // The previous attempt kept them by saving `safe.copy(displayTeachers = ...)`, which quietly
         // put the names in the JSON on disk -- the opposite of the intent. They are held in memory
         // here instead, and save() writes the redacted publication.
-        displayNames = publication.displayTeachers
         if (!save(state.copy(status = safe.status, publication = safe))) return false
+        displayNames = publication.displayTeachers
         return reconcile()
     }
 
@@ -186,9 +190,12 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         state = next
         if (ownerRevision == null || mutableOpenRequests.value?.ownerRevision != ownerRevision) mutableOpenRequests.value = null
         previous.alarms.forEach { cancelAlarm(it.id, previous.ownerRevision) }
-        alarms.cancel(reconcileIntent())
+        cancelRedraw(SCHEDULE_RECONCILE_PATH)
+        cancelRedraw(SCHEDULE_LIVE_PROGRESS_PATH)
         cancelLessonNotifications()
+        displayNames = emptyMap()
         liveNotifications.clear()
+        vendorLive.cancel(context)
         val persisted = save(next)
         val widgetsCleared = ScheduleWidgets.update(context, view(System.currentTimeMillis()))
         if (!persisted || !widgetsCleared) throw IllegalStateException("Native schedule invalidation could not be completed")
@@ -228,83 +235,52 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             else runCatching { schedule(record, state.ownerRevision!!) }.getOrElse { success = false; null }
         }
         val aliveIds = projection.occurrences.map { it.id }.toSet()
-        if (!save(state.copy(alarms = scheduled, deliveredIds = state.deliveredIds.filter { it in aliveIds }.takeLast(256)))) success = false
+        val updated = state.copy(alarms = scheduled, deliveredIds = state.deliveredIds.filter { it in aliveIds }.takeLast(256))
+        if (updated != state && !save(updated)) success = false
         if (capability.notificationsGranted) refreshVisibleNotifications(projection) else cancelLessonNotifications()
-        // The live notification is derived, never invented: it only reflects today's real blocks.
-        if (capability.notificationsGranted && projection.status in LIVE_STATUSES) {
+        // Muting the one-shot reminder channel must not suppress the separate live card.
+        val livePublication = publication?.takeIf { projection.status in LIVE_STATUSES && appNotificationsAllowed() }
+        var livePosted = false
+        lastColumnsTrace = "no active card"
+        if (livePublication != null) {
             val liveBlocks = liveBlocksFor(projection, now)
-            liveDebug.value = "status=" + projection.status + " blocks=" + liveBlocks.size +
-                " occ=" + projection.occurrences.size
-            liveNotifications.publish(projection.ownerRevision.orEmpty(), liveBlocks)
-            liveDebug.value += " reason=" + liveNotifications.lastReason
-            // A vendor island and the standard card describe the same class; posting both would
-            // show two cards, so the vendor path wins and the standard one stands down.
-            val state = liveNotifications.currentState()
-            val vendorClaimed = state != null && vendorLive.publish(
-                context, state, capability.vendor, capsuleLongText = projection.publication?.capsuleLongText == true)
-            if (vendorClaimed) {
-                // Only the standard card is withdrawn; the blocks stay so the next tick can rebuild
-                // the vendor card's columns. Calling clear() here deleted the data instead.
-                liveNotifications.withdrawCard()
-                liveDebug.value += " vendor=" + capability.vendor
-            } else {
-                vendorLive.cancel(context)
+            val liveState = liveNotifications.resolve(livePublication.ownerRevision, liveBlocks, now)
+            if (liveState != null) {
+                lastColumnsTrace = "phase=${liveState.phase}; teacherPresent=${liveState.teacher.isNotBlank()}; periods=${liveState.periodText}"
             }
-            // One card per class, not two.
-            //
-            // The pre-class reminder and the live card describe the same lesson, and both posting
-            // left the shade showing "英语I 08:00 · 3-102" directly under a live card for that very
-            // class -- which reads as a duplicate, because it is one. Once the card is up the
-            // reminder has done its job, so it is withdrawn while the class stays covered.
-            withdrawRemindersForLiveBlocks(projection, liveBlocks, now)
+            val vendorClaimed = liveState != null && vendorLive.publish(
+                context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = now)
+            if (!vendorClaimed) vendorLive.cancel(context)
+            livePosted = if (liveState == null || vendorClaimed) {
+                liveNotifications.withdrawCard()
+                vendorClaimed
+            } else liveNotifications.post(liveState, livePublication.ownerRevision)
+            val reason = if (vendorClaimed) "vendor=${capability.vendor}" else liveNotifications.lastReason
+            liveDebug.value = "status=${projection.status} blocks=${liveBlocks.size} reason=$reason"
+            // A countdown must not retract a reminder before the lesson starts. Once its live card
+            // is up, only the corresponding in-class reminder is redundant, not the rest of today.
+            if (livePosted && liveState?.phase == ScheduleLivePhase.IN_CLASS) {
+                val covered = liveBlocks.firstOrNull { it.startsAtMillis == liveState.startsAtMillis && it.title == liveState.courseName }
+                if (covered != null) notifications.cancel(TAG_PREFIX + livePublication.ownerRevision + ":" + covered.id, 1)
+            }
         } else {
-            liveDebug.value = "skip status=" + projection.status + " granted=" + capability.notificationsGranted
-            // Status can recover on the next sync (a cached or needs-login publication becomes
-            // READY again), so this only withdraws the visible card. Discarding the blocks here
-            // meant a transient status left the card permanently blank once it recovered.
+            liveDebug.value = "skip status=${projection.status}"
             liveNotifications.withdrawCard()
             vendorLive.cancel(context)
         }
         if (!ScheduleWidgets.update(context, projection)) success = false
-        // Earliest of: the next schedule boundary, and -- only while a class is live -- the next
-        // whole minute, so the card's progress bar creeps forward instead of sitting still for the
-        // length of the period.
-        //
-        // Minute granularity is deliberate. The bar is decoration; the countdown that must stay
-        // accurate is the system chronometer, which SystemUI animates without waking this app. One
-        // alarm per minute, only during a class and never outside one: no polling, no service, no
-        // wakelock. A finer cadence would buy a smoother bar at a real battery cost for no
-        // information gain, since the minute reading is already exact.
-        // Driven from the timetable, not from the published card.
-        //
-        // Reading currentState() meant the only tick source disappeared exactly when the card did,
-        // so a backgrounded app stopped advancing: the card's own minute hand froze and the phase
-        // change at the bell was never noticed until the user opened the app again. Deciding from
-        // the occurrences keeps the wake-up scheduled across the boundary too.
-        val liveNow = liveNotifications.currentState()
-        val hasLiveBlockNow = projection.occurrences.any { it.startsAtMillis <= now && it.endsAtMillis > now }
-        // One tick after the current minute while anything is live, plus one just past the next
-        // boundary so the transition itself is observed.
-        val minuteTick = if (liveNow != null || hasLiveBlockNow) (now / MINUTE_MILLIS + 1) * MINUTE_MILLIS else null
-        val boundary = if (ScheduleWidgets.hasWidgets(context) || canRemind) {
+
+        val liveRefresh = if (livePublication != null) scheduleNativeLiveRefresh(projection.occurrences, now) else null
+        val widgetOrReminderBoundary = if (ScheduleWidgets.hasWidgets(context) || canRemind) {
             scheduleNextBoundaryMillis(projection.occurrences, now)
         } else null
-        val nextRedraw = listOfNotNull(boundary, minuteTick).minOrNull()
-        if (nextRedraw != null) {
-            // Exact when permitted, because the minute tick is what makes the card's countdown and
-            // its progress bar advance. `setAndAllowWhileIdle` is the fallback but the platform may
-            // defer it to roughly once every nine minutes in deep idle -- which is exactly the
-            // "the time is late" symptom this is meant to remove. Exactness matters for a redraw
-            // that claims a minute granularity; wall-clock drift of a few seconds is acceptable.
-            val set = if (capability.exactAlarmsAllowed) {
-                runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextRedraw, reconcileIntent()) }
-            } else {
-                runCatching { alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextRedraw, reconcileIntent()) }
-            }
-            set.onFailure { success = false }
-        } else {
-            alarms.cancel(reconcileIntent())
-        }
+        val boundary = listOfNotNull(liveRefresh?.transitionAtMillis, widgetOrReminderBoundary).minOrNull()
+        // Keep phase transitions separate from cosmetic refreshes. A per-minute allow-while-idle
+        // alarm would spend the same OS quota needed by the class start/end alarm during Doze.
+        if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, boundary, capability.exactAlarmsAllowed,
+                wakeup = true, rearm = rearm)) success = false
+        if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, liveRefresh?.progressAtMillis.takeIf { livePosted },
+                capability.exactAlarmsAllowed, wakeup = false, rearm = rearm)) success = false
         needsRearm = !success
         return success
     }
@@ -323,7 +299,12 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val uri = intent.data ?: return
         if (uri.scheme != SCHEDULE_URI_SCHEME || uri.authority != context.packageName) return
         val parts = uri.pathSegments
-        if (parts == listOf(SCHEDULE_RECONCILE_PATH)) { reconcile(); return }
+        val path = parts.singleOrNull()
+        if (path == SCHEDULE_RECONCILE_PATH || path == SCHEDULE_LIVE_PROGRESS_PATH) {
+            if (redrawAlarms[path]?.timeMillis?.let { it <= System.currentTimeMillis() } == true) redrawAlarms.remove(path)
+            reconcile()
+            return
+        }
         if (parts.size != 3 || parts[0] != SCHEDULE_ALARM_PATH || parts[1] != state.ownerRevision) return
         val id = parts[2]
         val record = state.alarms.firstOrNull { it.id == id } ?: return
@@ -367,9 +348,41 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
         alarms.cancel(operation); operation.cancel()
     }
-    private fun reconcileIntent(): PendingIntent = PendingIntent.getBroadcast(context, 0,
-        Intent(context, ScheduleAlarmReceiver::class.java).setData(uri(SCHEDULE_RECONCILE_PATH)),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private data class RedrawAlarm(val timeMillis: Long, val exact: Boolean)
+    private val redrawAlarms = mutableMapOf<String, RedrawAlarm>()
+
+    private fun redrawIntent(path: String, flag: Int): PendingIntent? = PendingIntent.getBroadcast(context, 0,
+        Intent(context, ScheduleAlarmReceiver::class.java).setData(uri(path)), flag or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun cancelRedraw(path: String) {
+        redrawAlarms.remove(path)
+        redrawIntent(path, PendingIntent.FLAG_NO_CREATE)?.let { alarms.cancel(it) }
+    }
+
+    private fun scheduleRedraw(path: String, timeMillis: Long?, exact: Boolean, wakeup: Boolean, rearm: Boolean): Boolean {
+        if (timeMillis == null) { cancelRedraw(path); return true }
+        if (!rearm && redrawAlarms[path] == RedrawAlarm(timeMillis, exact)) return true
+        val operation = requireNotNull(redrawIntent(path, PendingIntent.FLAG_UPDATE_CURRENT))
+        return runCatching {
+            val type = if (wakeup) AlarmManager.RTC_WAKEUP else AlarmManager.RTC
+            var scheduledExactly = exact
+            if (exact) {
+                try {
+                    if (wakeup) alarms.setExactAndAllowWhileIdle(type, timeMillis, operation)
+                    else alarms.setExact(type, timeMillis, operation)
+                } catch (_: SecurityException) {
+                    // Access may change between canScheduleExactAlarms() and this binder call.
+                    scheduledExactly = false
+                }
+            }
+            if (!scheduledExactly) {
+                if (wakeup) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
+                else alarms.set(type, timeMillis, operation)
+            }
+            redrawAlarms[path] = RedrawAlarm(timeMillis, scheduledExactly)
+        }.onFailure { redrawAlarms.remove(path) }.isSuccess
+    }
+
     private fun uri(vararg parts: String): Uri = Uri.Builder().scheme(SCHEDULE_URI_SCHEME).authority(context.packageName).apply { parts.forEach(::appendPath) }.build()
 
     fun openIntent(revision: String?, id: String? = null): PendingIntent {
@@ -405,100 +418,19 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             .setOnlyAlertOnce(true).setShowWhen(true).setWhen(occurrence.startsAtMillis).build()
         runCatching { notifications.notify(TAG_PREFIX + revision + ":" + occurrence.id, 1, notification) }
     }
-    /**
-     * Removes pre-class reminders for the lessons the live card is already showing.
-     *
-     * Only exact matches are withdrawn: a reminder for a later class is untouched, so the user
-     * still gets 10-minute warnings for lessons that have not started.
-     */
-    private fun withdrawRemindersForLiveBlocks(
-        view: ScheduleNativeView,
-        liveBlocks: List<io.github.betterzslf.feature.schedule.ScheduleLiveBlock>,
-        nowMillis: Long,
-    ) {
-        if (liveBlocks.isEmpty()) return
-        val liveIds = liveBlocks.map { it.id }.toSet()
-        val revision = view.ownerRevision ?: return
-        notifications.activeNotifications.forEach { item ->
-            val tag = item.tag ?: return@forEach
-            if (!tag.startsWith(TAG_PREFIX + revision + ":")) return@forEach
-            val id = tag.removePrefix(TAG_PREFIX + revision + ":")
-            if (id in liveIds) notifications.cancel(tag, item.id)
-        }
-    }
-
     private fun cancelLessonNotifications() { notifications.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }.forEach { notifications.cancel(it.tag, it.id) } }
 
-    /**
-     * Today's real class blocks for the live notification, taken from the same occurrence
-     * projection the widgets and reminders use. Nothing is extrapolated: an occurrence only
-     * appears if feature.schedule could place it on a real date for this publication.
-     */
-
-
-    /**
-     * Post a synthetic 90-second "in class" card through the same rendering path a real class uses.
-     *
-     * This deliberately does not build a special demo notification: the point of a test button is
-     * to show what the real mechanism will look like on this ROM, including whether a vendor island
-     * accepts the payload. A separate demo object would prove nothing.
-     *
-     * It bypasses only the schedule lookup, not the rendering: the state is built by
-     * feature.schedule's own [io.github.betterzslf.feature.schedule.scheduleLiveState] from a
-     * synthetic block, so the progress fraction, chip text and countdown wording are the real ones.
-     */
-    @Synchronized
-    fun testLiveNotification(): Boolean {
-        val capability = readCapabilities()
-        if (!capability.notificationsGranted) {
-            liveDebug.value = "test: notifications not granted"
-            return false
-        }
-        // Routed through the probe rather than the dispatcher.
-        //
-        // The dispatcher posts under the production id, which reconcile cancels on its next tick
-        // whenever the real timetable has no live class -- so the test card vanished within a second
-        // and the button looked broken while every probe kept working. The demo path owns an id that
-        // reconcile never touches and builds its state with the teacher/room/period fields filled, so
-        // the card shows the same three columns the real one does.
-        // Same preference the production card honours, read from the stored publication.
-        val longCapsule = state.publication?.capsuleLongText == true
-        val posted = io.github.betterzslf.schedule.vendor.VendorDiagnostics.runDemoCard(context, longCapsule)
-        liveDebug.value = "test: posted=" + posted + " vendor=" + capability.vendor
-        return posted
-    }
-
     /** Debug-only: the live-notification decision trace. */
-    fun liveTrace(): String = liveDebug.value + " | reason=" + liveNotifications.lastReason
+    fun liveTrace(): String = liveDebug.value
 
-    private fun liveBlocksFor(view: ScheduleNativeView, nowMillis: Long): List<io.github.betterzslf.feature.schedule.ScheduleLiveBlock> {
-        val today = io.github.betterzslf.feature.schedule.scheduleSchoolDate(nowMillis).toString()
-        val publication = view.publication
-        // Teachers live beside the snapshot, keyed by source course id -- the occurrence id is a
-        // different hash, so keying the lookup by it silently produced an empty teacher and an empty
-        // period range, and the card lost two of its three columns.
-        val built = view.occurrences
-            .filter { it.date == today }
-            .map { occurrence ->
-                io.github.betterzslf.feature.schedule.ScheduleLiveBlock(
-                    id = occurrence.id, title = occurrence.title, location = occurrence.location,
-                    startsAtMillis = occurrence.startsAtMillis, endsAtMillis = occurrence.endsAtMillis,
-                    teacher = displayNames[occurrence.courseId].orEmpty(),
-                    periods = occurrence.periods,
-                )
-            }
-        // Recorded on every build so the trace reflects what the card was actually handed, not a
-        // recomputation that could differ from it.
-        lastColumnsTrace = built.joinToString(" | ") {
-            "title=${it.title} teacher=[${it.teacher}] periods=${it.periods} " +
-                "periodText=[${io.github.betterzslf.feature.schedule.compactPeriodRange(it.periods)}] " +
-                "teacherMapSize=${displayNames.size}"
-        }.ifEmpty { "no blocks today" }
-        // Also to logcat: the card is drawn by the host, so its column values are invisible to
-        // dumpsys and the only way to read them from outside the app is to log them.
-        runCatching { android.util.Log.i("ScheduleLiveCard", "columns: " + lastColumnsTrace) }
-        return built
-    }
+    private fun liveBlocksFor(view: ScheduleNativeView, nowMillis: Long): List<ScheduleLiveBlock> =
+        scheduleTodayOccurrences(view.occurrences, nowMillis).map { occurrence ->
+            ScheduleLiveBlock(
+                id = occurrence.id, title = occurrence.title, location = occurrence.location,
+                startsAtMillis = occurrence.startsAtMillis, endsAtMillis = occurrence.endsAtMillis,
+                teacher = displayNames[occurrence.courseId].orEmpty(), periods = occurrence.periods,
+            )
+        }
 
     /** Last built columns, for the debug trace. */
     private var lastColumnsTrace: String = "never built"

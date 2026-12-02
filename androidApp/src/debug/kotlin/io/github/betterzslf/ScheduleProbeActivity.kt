@@ -132,6 +132,8 @@ class ScheduleProbeActivity : ComponentActivity() {
         layout.addView(status)
         action("Refresh capabilities") { display("refreshed") }
         action("Request notifications") { native.requestNotificationPermission(); display("request launched") }
+        action("Seed live-only class and break") { display(seedLiveOnly(native, enterWindow = false)) }
+        action("Seed live-only countdown window") { display(seedLiveOnly(native, enterWindow = true)) }
         // Live-card transitions. Each replays the same synthetic day at a different moment, because
         // a transition cannot be judged from a single frame and the real card only reposts when the
         // schedule boundary alarm fires.
@@ -248,6 +250,48 @@ class ScheduleProbeActivity : ComponentActivity() {
         }
         setContentView(ScrollView(this).apply { addView(layout) })
         display("ready")
+    }
+
+    /** Exercises real alarm delivery, with no widget, reminder, session, or network dependency. */
+    private fun seedLiveOnly(native: ScheduleNativeBridge, enterWindow: Boolean): String {
+        val minute = now.withSecond(0).withNano(0)
+        val first = minute.plusMinutes(if (enterWindow) 91 else -1)
+        val firstEnd = first.plusMinutes(if (enterWindow) 2 else 3)
+        val second = firstEnd.plusMinutes(1)
+        val end = second.plusMinutes(2)
+        if (first.toLocalDate() != minute.toLocalDate() || end.plusMinutes(20).toLocalDate() != minute.toLocalDate()) {
+            return "Use this fixture away from school midnight"
+        }
+        val clock = DateTimeFormatter.ofPattern("HH:mm")
+        val periods = (1..12).map { number ->
+            val start = when (number) {
+                1 -> first
+                2 -> second
+                else -> end.plusMinutes((number - 2).toLong())
+            }
+            val finish = when (number) {
+                1 -> firstEnd
+                2 -> end
+                else -> start.plusMinutes(1)
+            }
+            SchedulePeriod(number, start.format(clock), finish.format(clock))
+        }
+        val revision = java.util.UUID.randomUUID().toString()
+        val snapshot = ScheduleSnapshot(
+            ScheduleTerm("live-only-term", "Synthetic live-only semester", true),
+            listOf(
+                ScheduleCourse("live-only-a", "Synthetic live-only A", location = "Room A",
+                    dayOfWeek = minute.dayOfWeek.value, periods = listOf(1), weeks = listOf(1)),
+                ScheduleCourse("live-only-b", "Synthetic live-only B", location = "Room B",
+                    dayOfWeek = minute.dayOfWeek.value, periods = listOf(2), weeks = listOf(1)),
+            ),
+            weekMondays = mapOf(1 to monday.toString()),
+            syncedAtMillis = System.currentTimeMillis(),
+        )
+        native.clear(ScheduleNativeStatus.NOT_SYNCED, revision)
+        val accepted = native.publish(ScheduleNativePublication(revision, ScheduleNativeStatus.READY, snapshot, periods,
+            remindersEnabled = false))
+        return "live-only accepted=$accepted first=${first.format(clock)} end=${firstEnd.format(clock)} next=${second.format(clock)}"
     }
 
     private fun seed(native: ScheduleNativeBridge, lead: Int): String {

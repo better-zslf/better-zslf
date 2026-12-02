@@ -1,8 +1,14 @@
 package io.github.betterzslf.platform
 
+import io.github.betterzslf.feature.schedule.MAX_BREAK_WINDOW_MILLIS
 import io.github.betterzslf.feature.schedule.SCHEDULE_TIME_ZONE_ID
+import io.github.betterzslf.feature.schedule.scheduleNextOccurrence
+import io.github.betterzslf.feature.schedule.scheduleSchoolDate
+import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import io.github.betterzslf.feature.schedule.scheduleUndatedCourseCount
 import io.github.betterzslf.feature.schedule.validateSchedulePeriods
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
 
 internal const val SCHEDULE_NATIVE_DAY_MILLIS = 86_400_000L
 internal const val SCHEDULE_NATIVE_WINDOW_MILLIS = 14 * SCHEDULE_NATIVE_DAY_MILLIS
@@ -37,6 +43,29 @@ internal fun scheduleNativeRedact(value: ScheduleNativePublication): ScheduleNat
         // Names are for the on-screen card only; they must not survive into the persisted seed.
         displayTeachers = emptyMap(),
     )
+}
+
+internal data class ScheduleNativeLiveRefresh(val transitionAtMillis: Long?, val progressAtMillis: Long?)
+
+/** Live cards have their own wake-up even when both reminders and widgets are off. */
+internal fun scheduleNativeLiveRefresh(
+    occurrences: List<ScheduleNativeOccurrence>, nowMillis: Long,
+): ScheduleNativeLiveRefresh {
+    val today = scheduleTodayOccurrences(occurrences, nowMillis)
+    val current = today.firstOrNull { nowMillis >= it.startsAtMillis && nowMillis < it.endsAtMillis }
+    val upcoming = scheduleNextOccurrence(occurrences, nowMillis)
+    val nextToday = upcoming?.takeIf { it.date == scheduleSchoolDate(nowMillis).toString() }
+    val activeDeadline = current?.endsAtMillis ?: nextToday?.startsAtMillis
+        ?.takeIf { it - nowMillis <= MAX_BREAK_WINDOW_MILLIS }
+    val transition = activeDeadline ?: upcoming?.let {
+        val classDayStart = scheduleSchoolDate(it.startsAtMillis)
+            .atStartOfDayIn(TimeZone.of(SCHEDULE_TIME_ZONE_ID)).toEpochMilliseconds()
+        maxOf(classDayStart, it.startsAtMillis - MAX_BREAK_WINDOW_MILLIS)
+    }
+    val nextMinute = nowMillis - nowMillis.mod(60_000L) + 60_000L
+    // The phase alarm already redraws when it coincides with the minute tick.
+    val progress = nextMinute.takeIf { activeDeadline != null && it < activeDeadline }
+    return ScheduleNativeLiveRefresh(transition, progress)
 }
 
 internal data class ScheduleNativeReminderPlan(val id: String, val triggerAtMillis: Long)

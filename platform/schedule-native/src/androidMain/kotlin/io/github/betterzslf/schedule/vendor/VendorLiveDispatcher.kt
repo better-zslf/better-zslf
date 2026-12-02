@@ -44,19 +44,11 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
         state: ScheduleLiveState,
         vendor: ScheduleVendor,
         capsuleLongText: Boolean = false,
+        nowMillis: Long,
     ): Boolean {
-        if (!state.active) { cancel(context); return false }
+        if (!state.active || vendor !in claimedVendors()) return false
         val renderer = renderers.firstOrNull { runCatching { it.isSupported(context) }.getOrDefault(false) }
-        if (renderer == null) {
-            active = null
-            return false
-        }
-        // Only claim the card for vendors we actually implement; an unrelated manufacturer that
-        // happens to expose a matching system feature must not hijack the standard path.
-        if (vendor !in claimedVendors()) {
-            active = null
-            return false
-        }
+            ?: return false
         val delivered = runCatching {
             renderer.publish(context, VendorLiveData(
                 title = state.title,
@@ -67,14 +59,14 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
                 // shows all three; the vendor card draws the room in its own column and the clock in
                 // another, so reusing the concatenation put "3-102 · 10 分钟后开始 · 08:00 开始" on one
                 // line beside the title, overflowing at larger font scales.
-                status = shortStatus(state),
+                status = shortStatus(state, nowMillis),
                 // A break before the day's first class has no measured start, so the state publishes
                 // no fraction and the card drew no bar at all -- which read as a broken card rather
                 // than as "no denominator". The card still shows a bar there, using the same
                 // 90-minute window the state machine treats as the longest plausible break: it fills
                 // from near zero toward the bell instead of vanishing.
                 progress = state.progress ?: if (state.phase == ScheduleLivePhase.BEFORE_NEXT) {
-                    val remaining = state.startsAtMillis - System.currentTimeMillis()
+                    val remaining = state.startsAtMillis - nowMillis
                     if (remaining <= 0L) 1f
                     else (1f - (remaining.toFloat() / MAX_BREAK_WINDOW_MILLIS.toFloat())).coerceIn(0.02f, 1f)
                 } else null,
@@ -92,10 +84,8 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
                 capsuleLongText = capsuleLongText,
             ))
         }.getOrDefault(false)
-        if (!VendorLivePolicy.mayClaim(vendor, rendererSupports = true, rendererDelivered = delivered)) {
-            active = null
-            return false
-        }
+        if (!VendorLivePolicy.mayClaim(vendor, rendererSupports = true, rendererDelivered = delivered)) return false
+        active?.takeIf { it !== renderer }?.let { runCatching { it.cancel(context) } }
         active = renderer
         return true
     }
@@ -106,7 +96,7 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
      * Computed from the deadline rather than parsed out of the chip text, because the chip is
      * truncated for the pill ("33分") while the card can afford the full wording.
      */
-    private fun shortStatus(state: ScheduleLiveState, now: Long = System.currentTimeMillis()): String {
+    private fun shortStatus(state: ScheduleLiveState, now: Long): String {
         val deadline = if (state.phase == ScheduleLivePhase.IN_CLASS) state.endsAtMillis else state.startsAtMillis
         val minutes = io.github.betterzslf.feature.schedule.scheduleLiveMinutes(deadline - now)
         return if (state.phase == ScheduleLivePhase.IN_CLASS) {

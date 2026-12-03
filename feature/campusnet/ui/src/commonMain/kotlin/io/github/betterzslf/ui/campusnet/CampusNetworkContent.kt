@@ -24,10 +24,12 @@ import io.github.betterzslf.ui.ConfirmationCheckRow
 import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.InfoBanner
 import io.github.betterzslf.ui.Screen
+import io.github.betterzslf.ui.ScrollingPage
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
 import io.github.betterzslf.ui.appRefreshTexts
 import io.github.betterzslf.ui.pageContentPadding
+import io.github.betterzslf.ui.pageHeading
 import io.github.betterzslf.ui.primaryTextActionColors
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -77,18 +79,19 @@ fun CampusNetworkContent(
     passwordFields: @Composable (enabled: Boolean) -> Unit,
 ) {
     val selected = state.accounts.firstOrNull { it.key == state.selectedAccountKey }
-    Screen(AppText.CampusNetwork.CAMPUS_NETWORK_TITLE,
-        onBack = if (controls.canGoBack) ({ onEvent(CampusNetworkUiEvent.BACK) }) else null,
-        actions = {
-            TextButton(AppText.Common.REFRESH, enabled = !state.busy && state.phase != CampusPasswordPhase.SESSION_CHANGED,
-                minHeight = AppUiTokens.TouchTarget, onClick = { onEvent(CampusNetworkUiEvent.REFRESH) })
-        }) { padding ->
-        val listPadding = pageContentPadding(padding)
+    val title = AppText.CampusNetwork.CAMPUS_NETWORK_TITLE
+    val refresh: @Composable RowScope.() -> Unit = {
+        TextButton(AppText.Common.REFRESH, enabled = !state.busy && state.phase != CampusPasswordPhase.SESSION_CHANGED,
+            minHeight = AppUiTokens.TouchTarget, onClick = { onEvent(CampusNetworkUiEvent.REFRESH) })
+    }
+    val body: @Composable (PaddingValues) -> Unit = { padding ->
+        val listPadding = pageContentPadding(padding, headingInList = !controls.canGoBack)
         PullToRefresh(state.loading, { onEvent(CampusNetworkUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
             refreshTexts = appRefreshTexts()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+                if (!controls.canGoBack) pageHeading(title, refresh)
                 item("connection") {
                     val connection = campusConnectionState(portal, controls.sessionBound)
                     CampusConnectionCard(connection, campusConnectionDetail(portal, connection),
@@ -237,6 +240,11 @@ fun CampusNetworkContent(
                 }
             }
         }
+    }
+    if (controls.canGoBack) {
+        Screen(title, onBack = { onEvent(CampusNetworkUiEvent.BACK) }, actions = refresh, content = body)
+    } else {
+        ScrollingPage { body(PaddingValues(0.dp)) }
     }
 }
 

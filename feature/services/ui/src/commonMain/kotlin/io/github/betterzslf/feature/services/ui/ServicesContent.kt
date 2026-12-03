@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.sp
 import io.github.betterzslf.feature.services.presentation.*
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.PageList
-import io.github.betterzslf.ui.Screen
+import io.github.betterzslf.ui.ScrollingPage
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.appSquircleClip
@@ -32,8 +32,8 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
     // The filter itself lives in ServicesUiState so it is testable without a UI host.
     var query by remember { mutableStateOf("") }
     val visible = remember(state, query) { state.filtered(query) }
-    Screen(state.title) { padding ->
-        PageList(padding) {
+    ScrollingPage {
+        PageList(title = state.title) {
             item("services-search") {
                 TextField(value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(), label = state.searchLabel,

@@ -41,24 +41,28 @@ fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier = this
         interactionSource = remember { MutableInteractionSource() },
         onClick = onClick)
 
-/**
- * Common screen chrome. The toolbar and content occupy separate layout slots: neither the
- * toolbar nor a blur mask can cover the first list item, even during a fling. The content slot
- * receives residual padding for existing list/form callers; safe areas are already applied here.
- */
+/** A fixed toolbar for detail and form screens; their Back action stays in reach. */
 @Composable
 fun Screen(
     title: String,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
-) {
-    // Scaffold still hosts Miuix dialogs and popups at full-screen size. The toolbar is part of
-    // the body layout rather than Scaffold's overlapping topBar slot.
+) = PageFrame(toolbar = {
+    PageToolbar(title, onBack, actions, Modifier.padding(horizontal = AppUiTokens.PagePadding))
+}) { content(NoPagePadding) }
+
+/** A page with no fixed toolbar. Its large heading belongs inside its one scroll container. */
+@Composable
+fun ScrollingPage(content: @Composable () -> Unit) = PageFrame(content = content)
+
+@Composable
+private fun PageFrame(toolbar: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    // Keep an overlay host for dialogs and popups, and keep page content out of system insets.
     Scaffold(containerColor = MiuixTheme.colorScheme.surface, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            PageToolbar(title, onBack, actions)
-            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) { content(NoPagePadding) }
+            toolbar()
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) { content() }
         }
     }
 }
@@ -70,9 +74,19 @@ fun PageBody(content: @Composable () -> Unit) {
         .windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()) { content() }
 }
 
+/** A regular list item, not a sticky header. The list supplies the horizontal page gutter. */
+fun LazyListScope.pageHeading(title: String, actions: @Composable RowScope.() -> Unit = {}) {
+    item(key = "page-heading", contentType = "page-heading") { PageToolbar(title, onBack = null, actions = actions) }
+}
+
 @Composable
-private fun PageToolbar(title: String, onBack: (() -> Unit)?, actions: @Composable RowScope.() -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.PagePadding)) {
+private fun PageToolbar(
+    title: String,
+    onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         // An action can wrap at large font scales without measuring away the title entirely.
         val actionsWidth = maxWidth * 0.45f
         Row(Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ToolbarHeight).padding(vertical = 6.dp),
@@ -96,27 +110,36 @@ fun pageContentPadding(
     padding: PaddingValues,
     direction: LayoutDirection,
     navigationOverlayInset: Dp = 0.dp,
+    headingInList: Boolean = false,
 ): PaddingValues = PaddingValues(
     start = padding.calculateStartPadding(direction) + AppUiTokens.PagePadding,
     end = padding.calculateEndPadding(direction) + AppUiTokens.PagePadding,
-    top = padding.calculateTopPadding() + AppUiTokens.Gap,
+    // The gap after a heading comes from the same item spacing as the rest of the list.
+    top = padding.calculateTopPadding() + if (headingInList) 0.dp else AppUiTokens.Gap,
     bottom = maxOf(padding.calculateBottomPadding(), navigationOverlayInset) + AppUiTokens.SectionGap,
 )
 
 /** Also used by custom LazyColumns on a tab root, such as the campus network refresh list. */
 @Composable
-fun pageContentPadding(padding: PaddingValues): PaddingValues = pageContentPadding(
-    padding, LocalLayoutDirection.current, LocalNavigationOverlayPadding.current.calculateBottomPadding(),
+fun pageContentPadding(padding: PaddingValues, headingInList: Boolean = false): PaddingValues = pageContentPadding(
+    padding, LocalLayoutDirection.current, LocalNavigationOverlayPadding.current.calculateBottomPadding(), headingInList,
 )
 
 @Composable
-fun PageList(padding: PaddingValues = NoPagePadding, content: LazyListScope.() -> Unit) {
+fun PageList(
+    padding: PaddingValues = NoPagePadding,
+    title: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: LazyListScope.() -> Unit,
+) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
-        contentPadding = pageContentPadding(padding),
+        contentPadding = pageContentPadding(padding, headingInList = title != null),
         verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),
-        content = content,
-    )
+    ) {
+        if (title != null) pageHeading(title, actions)
+        content()
+    }
 }
 
 @Composable

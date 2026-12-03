@@ -105,6 +105,19 @@ class DesignSystemTest {
         assertEquals(AppUiTokens.SectionGap, padding.calculateBottomPadding())
     }
 
+    @Test fun scrollingHeadingKeepsTheSameGuttersAndDoesNotAddAnExtraTopGap() {
+        val inset = PaddingValues.Absolute(left = 11.dp, top = 7.dp, right = 13.dp)
+        for (direction in LayoutDirection.entries) {
+            val heading = pageContentPadding(inset, direction, navigationOverlayInset = 88.dp, headingInList = true)
+            val fixed = pageContentPadding(inset, direction, navigationOverlayInset = 88.dp)
+            assertEquals(7.dp, heading.calculateTopPadding())
+            assertEquals(AppUiTokens.Gap, fixed.calculateTopPadding() - heading.calculateTopPadding())
+            assertEquals(fixed.calculateLeftPadding(direction), heading.calculateLeftPadding(direction))
+            assertEquals(fixed.calculateRightPadding(direction), heading.calculateRightPadding(direction))
+            assertEquals(fixed.calculateBottomPadding(), heading.calculateBottomPadding())
+        }
+    }
+
     @Test fun floatingNavigationReservesOnlyTheLargerBottomClearance() {
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             val page = PaddingValues(start = 5.dp, top = 8.dp, end = 7.dp, bottom = 18.dp)

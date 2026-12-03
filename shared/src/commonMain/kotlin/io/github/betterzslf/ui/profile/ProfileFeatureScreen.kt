@@ -31,7 +31,7 @@ import io.github.betterzslf.ui.ConfirmDialog
 import io.github.betterzslf.ui.InfoBanner
 import io.github.betterzslf.ui.MetricStrip
 import io.github.betterzslf.ui.PageList
-import io.github.betterzslf.ui.Screen
+import io.github.betterzslf.ui.ScrollingPage
 import io.github.betterzslf.ui.SectionCard
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiMetric
@@ -48,7 +48,11 @@ fun ProfileFeatureScreen(graph: AppGraph, open: (Route) -> Unit) {
     val session by graph.sessions.session.collectAsState()
     val epoch by graph.sessions.revision.collectAsState()
     if (session == null) {
-        Screen(AppText.Navigation.PROFILE) { padding -> PageList(padding) { item { SectionCard(AppText.Auth.NOT_LOGGED_IN, AppText.Profile.LOG_IN_TO_LOAD_PROFILE_HINT) } } }
+        ScrollingPage {
+            PageList(title = AppText.Navigation.PROFILE) {
+                item { SectionCard(AppText.Auth.NOT_LOGGED_IN, AppText.Profile.LOG_IN_TO_LOAD_PROFILE_HINT) }
+            }
+        }
     } else key(graph, epoch) {
         ProfileOwnerScreen(graph, epoch, open)
     }
@@ -78,10 +82,10 @@ private fun ProfileOwnerScreen(graph: AppGraph, epoch: Long, open: (Route) -> Un
     }
     // Explicit page read, once on entry; no per-resume reload and no automatic image retry.
     LaunchedEffect(controller) { controller.refresh() }
-    Screen(AppText.Navigation.PROFILE, actions = {
-        TextButton(AppText.Common.REFRESH, enabled = !state.loading, minHeight = AppUiTokens.TouchTarget, onClick = controller::refresh)
-    }) { padding ->
-        PageList(padding) {
+    ScrollingPage {
+        PageList(title = AppText.Navigation.PROFILE, actions = {
+            TextButton(AppText.Common.REFRESH, enabled = !state.loading, minHeight = AppUiTokens.TouchTarget, onClick = controller::refresh)
+        }) {
             item("identity") {
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
                     insideMargin = PaddingValues(AppUiTokens.CardPadding)) {

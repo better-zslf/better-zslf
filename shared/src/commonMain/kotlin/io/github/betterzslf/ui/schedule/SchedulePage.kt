@@ -79,8 +79,8 @@ fun SchedulePage(graph: AppGraph, page: Route.Page, onOpen: (Route) -> Unit, onB
  *
  * The design draws no toolbar button, but a timetable without a visible entry to its own
  * settings is not usable -- binding, credential update, period calibration, reminders and the
- * week-visibility setting all live behind it. So the top bar carries one settings button for
- * every body state, including the unbound one, where it is the only way to reach binding.
+ * week-visibility setting all live behind it. The scrolling heading carries this button for
+ * every body state, including the unbound one.
  */
 @Composable
 fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
@@ -97,7 +97,7 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
     val openManagement = { onOpen(scheduleRoute(ScheduleRoutes.MANAGE)) }
     val refresh: () -> Unit = { scope.launch { runtime.refresh() } }
 
-    Screen(AppText.Schedule.TITLE, actions = {
+    val headingActions: @Composable RowScope.() -> Unit = {
         if (body == ScheduleBody.SCHEDULE) {
             IconButton(onClick = refresh, enabled = !state.busy,
                 minWidth = AppUiTokens.TouchTarget, minHeight = AppUiTokens.TouchTarget) {
@@ -109,17 +109,18 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
             Icon(MiuixIcons.Tune, contentDescription = AppText.Schedule.MANAGE,
                 tint = MiuixTheme.colorScheme.onSurface)
         }
-    }) { padding ->
+    }
+    ScrollingPage {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val dayList = preferScheduleDayList(maxWidth.value, fontScale)
             val hiddenDays = settings.hiddenWeekdays.toSet()
             if (snapshot != null && body == ScheduleBody.SCHEDULE) {
                 ScheduleWeekScreenContent(
                     snapshot = snapshot, state = state, dayList = dayList, now = now,
-                    hiddenDays = hiddenDays, padding = padding, openTermWeek = openTermWeek, openDetail = onOpen,
+                    hiddenDays = hiddenDays, headingActions = headingActions, openTermWeek = openTermWeek, openDetail = onOpen,
                 )
             } else {
-                PageList(padding) {
+                PageList(title = AppText.Schedule.TITLE, actions = headingActions) {
                     if (state.owner != null) scheduleStatusItems(state, openBinding)
                     when (body) {
                         ScheduleBody.SIGNED_OUT -> item("schedule-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Neutral) }
@@ -157,7 +158,7 @@ private fun ScheduleWeekScreenContent(
     dayList: Boolean,
     now: Long,
     hiddenDays: Set<Int>,
-    padding: PaddingValues,
+    headingActions: @Composable RowScope.() -> Unit,
     openTermWeek: () -> Unit,
     openDetail: (Route) -> Unit,
 ) {
@@ -168,7 +169,7 @@ private fun ScheduleWeekScreenContent(
     val monday = scheduleDateForWeek(snapshot, state.selectedWeek, 1)
     val sunday = scheduleDateForWeek(snapshot, state.selectedWeek, 7)
 
-    PageList(padding) {
+    PageList(title = AppText.Schedule.TITLE, actions = headingActions) {
         item("schedule-header") {
             ScheduleHeader(
                 week = state.selectedWeek,

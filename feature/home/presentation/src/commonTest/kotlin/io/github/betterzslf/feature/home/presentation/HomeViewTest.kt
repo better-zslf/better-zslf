@@ -169,6 +169,8 @@ class HomeViewTest {
 
     @Test fun dateLineAndSubtitleUseRealTermAndWeek() {
         val view = homeView(snapshot(course("c1", "高等数学", 1, 1)), periods, 9, at(1, 7, 30))
+        assertEquals("10月26日", view.date)
+        assertEquals("周一", view.weekday)
         assertEquals("10月26日 周一", view.dateLine)
         assertTrue(view.subtitle.contains("2026-2027 第1学期"))
         assertTrue(view.subtitle.contains("第9周"))

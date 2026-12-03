@@ -93,11 +93,13 @@ sealed interface HomeEvent {
 
 /** Internally constructed and snapshot-backed; consumers cannot mutate its membership by a list cast. */
 class HomeUiState internal constructor(
-    val dateLine: String,
+    val date: String,
+    val weekday: String,
     val subtitle: String,
     val hero: HomeHero,
     today: List<HomeRow>,
 ) {
+    val dateLine: String get() = AppText.Home.dateLine(date, weekday)
     val today: List<HomeRow> = SnapshotList(today)
     private val visible = SnapshotList((today.map { it.occurrence } +
         listOfNotNull(hero.course, hero.next, hero.tomorrow)).map { it.occurrenceId }.distinct())
@@ -126,10 +128,10 @@ fun homeUiState(input: HomeInput): HomeUiState {
     val periods = input.periods
     val now = input.nowMillis
     val local = Instant.fromEpochMilliseconds(now).toLocalDateTime(TimeZone.of(SCHEDULE_TIME_ZONE_ID))
-    val dateLine = AppText.Home.date(local.date.month.ordinal + 1, local.date.day,
-        AppText.Home.weekday(local.date.dayOfWeek.ordinal + 1))
+    val date = AppText.Home.date(local.date.month.ordinal + 1, local.date.day)
+    val weekday = AppText.Home.weekday(local.date.dayOfWeek.ordinal + 1)
     val subtitle = AppText.Home.subtitle(AppText.Home.greeting(local.hour), snapshot?.term?.name.orEmpty(), input.selectedWeek)
-    fun view(hero: HomeHero, rows: List<HomeRow> = emptyList()) = HomeUiState(dateLine, subtitle, hero, rows)
+    fun view(hero: HomeHero, rows: List<HomeRow> = emptyList()) = HomeUiState(date, weekday, subtitle, hero, rows)
     fun unavailable(reason: HomeUnavailableReason) = view(emptyHero(HomeHeroMode.UNAVAILABLE, reason))
 
     if (!input.isBound) return unavailable(HomeUnavailableReason.UNBOUND)

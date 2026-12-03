@@ -861,7 +861,8 @@ object AppText {
             hour < 18 -> "下午好"
             else -> "晚上好"
         }
-        fun date(month: Int, day: Int, weekday: String): String = "${month}月${day}日 $weekday"
+        fun date(month: Int, day: Int): String = "${month}月${day}日"
+        fun dateLine(date: String, weekday: String): String = "$date $weekday"
         // Only real data is shown: greeting + the confirmed term name + the selected week. The
         // design's "江门校区" is placeholder campus metadata the school API does not publish, so
         // it is not invented here.
@@ -871,7 +872,8 @@ object AppText {
         const val HOUR: String = "小时"
         const val MINUTE: String = "分"
         const val AFTER_CLASS: String = "后上课"
-        fun todayCourses(count: Int): String = "今天的课 · $count 节"
+        const val TODAY_COURSES: String = "今天的课"
+        fun courseCount(count: Int): String = "$count 节"
         fun periodRange(first: Int, last: Int): String = "$first-$last 节"
         fun periodLine(range: String, location: String, teacher: String): String =
             listOf(range, location, teacher).filter { it.isNotBlank() }.joinToString(" · ")

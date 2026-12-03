@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,7 +83,7 @@ fun CampusNetworkContent(
             TextButton(AppText.Common.REFRESH, enabled = !state.busy && state.phase != CampusPasswordPhase.SESSION_CHANGED,
                 minHeight = AppUiTokens.TouchTarget, onClick = { onEvent(CampusNetworkUiEvent.REFRESH) })
         }) { padding ->
-        val listPadding = pageContentPadding(padding, LocalLayoutDirection.current)
+        val listPadding = pageContentPadding(padding)
         PullToRefresh(state.loading, { onEvent(CampusNetworkUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
             refreshTexts = appRefreshTexts()) {

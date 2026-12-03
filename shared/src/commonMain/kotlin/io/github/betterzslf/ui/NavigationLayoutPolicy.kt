@@ -10,7 +10,7 @@ object NavigationLayoutPolicy {
     /** Unknown/unbounded/invalid measurements stay compact rather than guessing a wide layout. */
     fun useRail(widthDp: Float): Boolean = widthDp.isFinite() && widthDp >= RAIL_MIN_WIDTH_DP
 
-    /** Compact navigation has its own space only at the root, and yields that space to the IME. */
+    /** The compact overlay is only shown at a tab root, and yields to the keyboard. */
     fun showBottomBar(onTabRoot: Boolean, useRail: Boolean, imeVisible: Boolean): Boolean =
         onTabRoot && !useRail && !imeVisible
 

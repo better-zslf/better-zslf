@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,6 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +30,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private val NoPagePadding = PaddingValues(0.dp)
+
+/** The shell's measured floating navigation, excluding already-applied system insets. */
+val LocalNavigationOverlayPadding = compositionLocalOf { NoPagePadding }
 
 /** Flat press target for the week pill and day strip, with button semantics. */
 @Composable
@@ -86,19 +91,29 @@ private fun PageToolbar(title: String, onBack: (() -> Unit)?, actions: @Composab
     }
 }
 
-/** Insets supplied by a standalone caller are additive; the product shell already measures out its navigation. */
-fun pageContentPadding(padding: PaddingValues, direction: LayoutDirection): PaddingValues = PaddingValues(
+/** Overlay clearance belongs at the end of the scroll content, not outside the viewport. */
+fun pageContentPadding(
+    padding: PaddingValues,
+    direction: LayoutDirection,
+    navigationOverlayInset: Dp = 0.dp,
+): PaddingValues = PaddingValues(
     start = padding.calculateStartPadding(direction) + AppUiTokens.PagePadding,
     end = padding.calculateEndPadding(direction) + AppUiTokens.PagePadding,
     top = padding.calculateTopPadding() + AppUiTokens.Gap,
-    bottom = padding.calculateBottomPadding() + AppUiTokens.SectionGap,
+    bottom = maxOf(padding.calculateBottomPadding(), navigationOverlayInset) + AppUiTokens.SectionGap,
+)
+
+/** Also used by custom LazyColumns on a tab root, such as the campus network refresh list. */
+@Composable
+fun pageContentPadding(padding: PaddingValues): PaddingValues = pageContentPadding(
+    padding, LocalLayoutDirection.current, LocalNavigationOverlayPadding.current.calculateBottomPadding(),
 )
 
 @Composable
 fun PageList(padding: PaddingValues = NoPagePadding, content: LazyListScope.() -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
-        contentPadding = pageContentPadding(padding, LocalLayoutDirection.current),
+        contentPadding = pageContentPadding(padding),
         verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),
         content = content,
     )

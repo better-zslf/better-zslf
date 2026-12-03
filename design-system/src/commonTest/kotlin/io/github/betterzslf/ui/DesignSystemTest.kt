@@ -105,6 +105,21 @@ class DesignSystemTest {
         assertEquals(AppUiTokens.SectionGap, padding.calculateBottomPadding())
     }
 
+    @Test fun floatingNavigationReservesOnlyTheLargerBottomClearance() {
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            val page = PaddingValues(start = 5.dp, top = 8.dp, end = 7.dp, bottom = 18.dp)
+            val covered = pageContentPadding(page, direction, navigationOverlayInset = 104.dp)
+            assertEquals(104.dp + AppUiTokens.SectionGap, covered.calculateBottomPadding())
+            assertEquals(25.dp, covered.calculateStartPadding(direction))
+            assertEquals(27.dp, covered.calculateEndPadding(direction))
+            assertEquals(20.dp, covered.calculateTopPadding())
+            val largerPageInset = pageContentPadding(page, direction, navigationOverlayInset = 10.dp)
+            assertEquals(18.dp + AppUiTokens.SectionGap, largerPageInset.calculateBottomPadding())
+            val hidden = pageContentPadding(page, direction, navigationOverlayInset = 0.dp)
+            assertEquals(largerPageInset, hidden)
+        }
+    }
+
     @Test fun backGlyphRetainsMirroredStandardDimensions() {
         assertTrue(BackChevron.autoMirror)
         assertEquals(24.dp, BackChevron.defaultWidth)

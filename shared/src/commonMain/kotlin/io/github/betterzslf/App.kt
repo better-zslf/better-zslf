@@ -1,6 +1,7 @@
 package io.github.betterzslf
 
 import io.github.betterzslf.core.text.AppText
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -65,8 +66,12 @@ import top.yukonga.miuix.kmp.nav.core.*
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.theme.*
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.material.GlassStyles
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.glass.HomeOutline
 import top.yukonga.miuix.kmp.icon.glass.Weeks
 import top.yukonga.miuix.kmp.icon.glass.Carrier
@@ -532,66 +537,82 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
         val useRail = NavigationLayoutPolicy.useRail(maxWidth.value)
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val showBottomNavigation = NavigationLayoutPolicy.showBottomBar(onTabRoot, useRail, imeVisible)
+        val barBackdrop = if (showBottomNavigation && isRuntimeShaderSupported()) rememberLayerBackdrop() else null
         val glassItems = remember(icons, titles) {
             icons.indices.map { index -> GlassNavigationItem(icon = icons[index], label = titles[index]) }
         }
-        Scaffold(containerColor = MiuixTheme.colorScheme.surface,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0), bottomBar = {
+        val surface = MiuixTheme.colorScheme.surface
+        // Put the bar and the sampled page in the same system-safe viewport. The Scaffold
+        // measurement then describes only the floating pill and its margins, not system insets.
+        val bottomSafeArea = if (showBottomNavigation) {
+            WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom)
+        } else WindowInsets(0, 0, 0, 0)
+        Scaffold(
+            modifier = Modifier.background(surface).windowInsetsPadding(bottomSafeArea),
+            containerColor = surface,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
                 if (showBottomNavigation) {
-                    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+                    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .padding(horizontal = AppUiTokens.PagePadding, vertical = BottomNavigationGap)) {
-                        // Keep the pill and its interactive indicator, but don't sample or obscure list rows.
                         GlassNavigationBar(
                             items = glassItems,
                             selectedIndex = activeTab,
                             onSelect = { index -> onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
-                            backdrop = null,
+                            backdrop = barBackdrop,
                             modifier = Modifier.fillMaxWidth(),
+                            style = GlassStyles.CommonSmallRegular,
+                            material = appBarGlassMaterial(),
+                            stroke = appGlassStroke(),
                             shadow = AppGlassFloatShadow,
                             height = AppGlassTokens.NavigationHeight,
                             defaultWindowInsetsPadding = false,
                         )
                     }
                 }
-            }) { padding ->
-            // The measured bar is outside the pane, so even mid-scroll no row sits under the
-            // glass. Consume the measured bottom edge as it already includes the system area.
-            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).clipToBounds()) {
-                if (useRail) NavigationRail(
-                    modifier = Modifier.fillMaxHeight(),
-                    scrollState = rememberScrollState(),
-                    defaultWindowInsetsPadding = true,
-                ) {
-                    titles.forEachIndexed { index, title ->
-                        NavigationRailItem(selected = activeTab == index,
-                            onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) }, icon = icons[index], label = title)
+            },
+        ) { navigationPadding ->
+            // The bottom bar is an overlay; only scroll tails reserve its measured clearance.
+            // Keep this provider in every layout so hiding the bar never remounts the tab host.
+            CompositionLocalProvider(LocalNavigationOverlayPadding provides navigationPadding) {
+                Row(Modifier.fillMaxSize().clipToBounds()) {
+                    if (useRail) NavigationRail(
+                        modifier = Modifier.fillMaxHeight(),
+                        scrollState = rememberScrollState(),
+                        defaultWindowInsetsPadding = true,
+                    ) {
+                        titles.forEachIndexed { index, title ->
+                            NavigationRailItem(selected = activeTab == index,
+                                onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) }, icon = icons[index], label = title)
+                        }
                     }
-                }
-                // Keep the page host stable between rail/compact mode and while the IME opens.
-                val railConsumedInsets = if (useRail) WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
-                    else WindowInsets(0, 0, 0, 0)
-                Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds()) {
-                    NavDisplay(backStack = stack, modifier = Modifier.fillMaxSize().clipToBounds(),
-                        onBack = { if (stack.size > 1) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,
-                        effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
-                        entry<Route.TabRoot> { route ->
-                            when (route.index) {
-                                0 -> HomePage(graph, open)
-                                1 -> ScheduleRootPage(graph, open)
-                                2 -> CampusNetworkFeaturePage(graph, onBack = null,
-                                    onOpenDormSignIn = { open(Route.Page("dormnetwork", title = AppText.Auth.ENTRY_DORM_LINK)) })
-                                3 -> {
-                                    val contribution = graph.contributions
-                                    val directory = remember(contribution) { ServiceDirectory(contribution) }
-                                    ServicesPage(directory.state) { event -> directory.routeFor(event)?.let(open) }
+                    // Record the pane and its base color, never the sampling bar itself.
+                    val capture = if (barBackdrop == null) Modifier else Modifier.layerBackdrop(barBackdrop).background(surface)
+                    val railConsumedInsets = if (useRail) WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
+                        else WindowInsets(0, 0, 0, 0)
+                    Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds().then(capture)) {
+                        NavDisplay(backStack = stack, modifier = Modifier.fillMaxSize().clipToBounds(),
+                            onBack = { if (stack.size > 1) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,
+                            effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
+                            entry<Route.TabRoot> { route ->
+                                when (route.index) {
+                                    0 -> HomePage(graph, open)
+                                    1 -> ScheduleRootPage(graph, open)
+                                    2 -> CampusNetworkFeaturePage(graph, onBack = null,
+                                        onOpenDormSignIn = { open(Route.Page("dormnetwork", title = AppText.Auth.ENTRY_DORM_LINK)) })
+                                    3 -> {
+                                        val contribution = graph.contributions
+                                        val directory = remember(contribution) { ServiceDirectory(contribution) }
+                                        ServicesPage(directory.state) { event -> directory.routeFor(event)?.let(open) }
+                                    }
+                                    4 -> ProfileScreen(graph, open)
                                 }
-                                4 -> ProfileScreen(graph, open)
                             }
+                            entry<Route.Page>(swipeDismiss = if (stack.lastOrNull()?.let(navigation::swipeDismiss) == false) NavSwipeDirection.None else NavSwipeDirection.LeftToRight) { route ->
+                                FeaturePage(graph, route, open) { stack.removeLastOrNull() }
+                            }
+                            navigation.registerEntries(this, open, { stack.removeLastOrNull() })
                         }
-                        entry<Route.Page>(swipeDismiss = if (stack.lastOrNull()?.let(navigation::swipeDismiss) == false) NavSwipeDirection.None else NavSwipeDirection.LeftToRight) { route ->
-                            FeaturePage(graph, route, open) { stack.removeLastOrNull() }
-                        }
-                        navigation.registerEntries(this, open, { stack.removeLastOrNull() })
                     }
                 }
             }

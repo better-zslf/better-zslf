@@ -30,6 +30,14 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
+    fun onlyFlymePayloadRequestsWakeupAndItsNativeFallbackDoesNot() {
+        for (vendor in ScheduleVendor.entries) {
+            assertEquals(vendor == ScheduleVendor.MEIZU, scheduleNativeLiveProgressNeedsWakeup(vendor, vendorPosted = true))
+            assertEquals(false, scheduleNativeLiveProgressNeedsWakeup(vendor, vendorPosted = false))
+        }
+    }
+
+    @Test
     fun classEndAndNextStartDoNotDependOnAProgressTickArriving() {
         val day = listOf(morning, next)
         val lastMinute = morning.endsAtMillis - 10_000L

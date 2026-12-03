@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
  *   this one can never be the same notification;
  * - the pill's text comes from a single short string (`chip`), because a longer phrase did not
  *   survive the round trip;
- * - no timeline animation or per-second re-post; the card is re-published at schedule boundaries.
+ * - the displayed minute and progress are snapshots. The engine re-publishes them at minute and phase boundaries.
  */
 internal class FlymeLiveRenderer : VendorLiveRenderer {
 

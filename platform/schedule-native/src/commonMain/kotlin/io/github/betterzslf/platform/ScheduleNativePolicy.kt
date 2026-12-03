@@ -47,6 +47,10 @@ internal fun scheduleNativeRedact(value: ScheduleNativePublication): ScheduleNat
 
 internal data class ScheduleNativeLiveRefresh(val transitionAtMillis: Long?, val progressAtMillis: Long?)
 
+/** Flyme displays our posted text and progress, not Android's self-updating chronometer. */
+internal fun scheduleNativeLiveProgressNeedsWakeup(vendor: ScheduleVendor, vendorPosted: Boolean): Boolean =
+    vendor == ScheduleVendor.MEIZU && vendorPosted
+
 /** Live cards have their own wake-up even when both reminders and widgets are off. */
 internal fun scheduleNativeLiveRefresh(
     occurrences: List<ScheduleNativeOccurrence>, nowMillis: Long,

@@ -8,9 +8,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -33,9 +36,11 @@ import io.github.betterzslf.platform.scheduleNativeDeliveryDue
 import io.github.betterzslf.platform.scheduleNativeDueArmedIds
 import io.github.betterzslf.platform.ScheduleNativeReminderPlan
 import io.github.betterzslf.platform.scheduleNativeFutureReminders
+import io.github.betterzslf.platform.scheduleNativeLiveProgressNeedsWakeup
 import io.github.betterzslf.platform.scheduleNativeLiveRefresh
 import io.github.betterzslf.platform.scheduleNativeRedact
 import io.github.betterzslf.platform.scheduleNativeRevisionValid
+import io.github.betterzslf.schedule.vendor.FlymeLiveRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
@@ -153,7 +158,10 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
      * chipset codename under manufacturer.
      */
     private fun detectVendor(): ScheduleVendor {
-        val brand = (android.os.Build.BRAND + " " + android.os.Build.MANUFACTURER).lowercase()
+        // Exercise the production dispatch path in the isolated debug probe, not in installed editions.
+        if (FlymeLiveRenderer.FORCE_VENDOR_FOR_TESTING && context.packageName.endsWith(".scheduleprobe") &&
+            context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return ScheduleVendor.MEIZU
+        val brand = (Build.BRAND + " " + Build.MANUFACTURER).lowercase()
         return when {
             brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco") -> ScheduleVendor.XIAOMI
             brand.contains("huawei") || brand.contains("honor") -> ScheduleVendor.HUAWEI
@@ -192,6 +200,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         previous.alarms.forEach { cancelAlarm(it.id, previous.ownerRevision) }
         cancelRedraw(SCHEDULE_RECONCILE_PATH)
         cancelRedraw(SCHEDULE_LIVE_PROGRESS_PATH)
+        setScreenOnRefresh(false)
         cancelLessonNotifications()
         displayNames = emptyMap()
         liveNotifications.clear()
@@ -241,6 +250,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         // Muting the one-shot reminder channel must not suppress the separate live card.
         val livePublication = publication?.takeIf { projection.status in LIVE_STATUSES && appNotificationsAllowed() }
         var livePosted = false
+        var wakeForLiveProgress = false
         lastColumnsTrace = "no active card"
         if (livePublication != null) {
             val liveBlocks = liveBlocksFor(projection, now)
@@ -250,6 +260,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             }
             val vendorClaimed = liveState != null && vendorLive.publish(
                 context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = now)
+            wakeForLiveProgress = scheduleNativeLiveProgressNeedsWakeup(capability.vendor, vendorClaimed)
             if (!vendorClaimed) vendorLive.cancel(context)
             livePosted = if (liveState == null || vendorClaimed) {
                 liveNotifications.withdrawCard()
@@ -275,14 +286,38 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             scheduleNextBoundaryMillis(projection.occurrences, now)
         } else null
         val boundary = listOfNotNull(liveRefresh?.transitionAtMillis, widgetOrReminderBoundary).minOrNull()
-        // Keep phase transitions separate from cosmetic refreshes. A per-minute allow-while-idle
-        // alarm would spend the same OS quota needed by the class start/end alarm during Doze.
+        // Reserve Android's allow-while-idle quota for bells/reminders. Flyme's live text and bar
+        // are snapshots, so a visible card needs a regular wakeup even while the screen sleeps.
+        // In Doze, Android can defer that wakeup; when the screen turns on, catch up from the clock.
         if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, boundary, capability.exactAlarmsAllowed,
-                wakeup = true, rearm = rearm)) success = false
+                RedrawDelivery.BOUNDARY, rearm)) success = false
+        val progressDelivery = if (wakeForLiveProgress) RedrawDelivery.FLYME_PROGRESS else RedrawDelivery.PASSIVE_PROGRESS
         if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, liveRefresh?.progressAtMillis.takeIf { livePosted },
-                capability.exactAlarmsAllowed, wakeup = false, rearm = rearm)) success = false
+                capability.exactAlarmsAllowed, progressDelivery, rearm)) success = false
+        setScreenOnRefresh(wakeForLiveProgress)
         needsRearm = !success
         return success
+    }
+
+    private var screenOnReceiver: BroadcastReceiver? = null
+
+    /** Registered only for a posted Flyme card; no polling/extra wake while the device is idle. */
+    private fun setScreenOnRefresh(enabled: Boolean) {
+        val registered = screenOnReceiver
+        if (!enabled && registered != null) {
+            runCatching { context.unregisterReceiver(registered) }
+            screenOnReceiver = null
+        } else if (enabled && registered == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_SCREEN_ON) ScheduleNativeWork.execute(goAsync()) { reconcile() }
+                }
+            }
+            runCatching {
+                context.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_ON), Context.RECEIVER_NOT_EXPORTED)
+                screenOnReceiver = receiver
+            }
+        }
     }
 
     private fun schedule(record: ScheduleAlarmRecord, revision: String): ScheduleAlarmRecord {
@@ -348,7 +383,13 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
         alarms.cancel(operation); operation.cancel()
     }
-    private data class RedrawAlarm(val timeMillis: Long, val exact: Boolean)
+    private enum class RedrawDelivery(val type: Int, val allowWhileIdle: Boolean) {
+        BOUNDARY(AlarmManager.RTC_WAKEUP, true),
+        FLYME_PROGRESS(AlarmManager.RTC_WAKEUP, false),
+        PASSIVE_PROGRESS(AlarmManager.RTC, false),
+    }
+
+    private data class RedrawAlarm(val timeMillis: Long, val exact: Boolean, val delivery: RedrawDelivery)
     private val redrawAlarms = mutableMapOf<String, RedrawAlarm>()
 
     private fun redrawIntent(path: String, flag: Int): PendingIntent? = PendingIntent.getBroadcast(context, 0,
@@ -359,16 +400,16 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         redrawIntent(path, PendingIntent.FLAG_NO_CREATE)?.let { alarms.cancel(it) }
     }
 
-    private fun scheduleRedraw(path: String, timeMillis: Long?, exact: Boolean, wakeup: Boolean, rearm: Boolean): Boolean {
+    private fun scheduleRedraw(path: String, timeMillis: Long?, exact: Boolean, delivery: RedrawDelivery, rearm: Boolean): Boolean {
         if (timeMillis == null) { cancelRedraw(path); return true }
-        if (!rearm && redrawAlarms[path] == RedrawAlarm(timeMillis, exact)) return true
-        val operation = requireNotNull(redrawIntent(path, PendingIntent.FLAG_UPDATE_CURRENT))
+        if (!rearm && redrawAlarms[path] == RedrawAlarm(timeMillis, exact, delivery)) return true
         return runCatching {
-            val type = if (wakeup) AlarmManager.RTC_WAKEUP else AlarmManager.RTC
+            val operation = requireNotNull(redrawIntent(path, PendingIntent.FLAG_UPDATE_CURRENT))
+            val type = delivery.type
             var scheduledExactly = exact
             if (exact) {
                 try {
-                    if (wakeup) alarms.setExactAndAllowWhileIdle(type, timeMillis, operation)
+                    if (delivery.allowWhileIdle) alarms.setExactAndAllowWhileIdle(type, timeMillis, operation)
                     else alarms.setExact(type, timeMillis, operation)
                 } catch (_: SecurityException) {
                     // Access may change between canScheduleExactAlarms() and this binder call.
@@ -376,10 +417,10 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
                 }
             }
             if (!scheduledExactly) {
-                if (wakeup) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
+                if (delivery.allowWhileIdle) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
                 else alarms.set(type, timeMillis, operation)
             }
-            redrawAlarms[path] = RedrawAlarm(timeMillis, scheduledExactly)
+            redrawAlarms[path] = RedrawAlarm(timeMillis, scheduledExactly, delivery)
         }.onFailure { redrawAlarms.remove(path) }.isSuccess
     }
 

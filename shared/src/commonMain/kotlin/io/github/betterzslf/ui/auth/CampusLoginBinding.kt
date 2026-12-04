@@ -32,6 +32,7 @@ import io.github.betterzslf.feature.auth.normalizeCampusLoginUsername
 import io.github.betterzslf.feature.auth.noticeText
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.ConfirmationCheckRow
+import io.github.betterzslf.ui.LoginFormBackHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Text
@@ -163,7 +164,11 @@ internal class CampusLoginBinderCore(
     /** Chooser-only intents never reach this page; the rest route straight to root exits. */
     fun onEvent(event: AuthLoginUiEvent, username: String, password: String) {
         when (event) {
-            AuthLoginUiEvent.BACK -> sideEffects.back()
+            AuthLoginUiEvent.BACK -> if (controller.state.phase != CampusLoginPhase.CLOSED) {
+                controller.close()
+                state = controller.state
+                sideEffects.back()
+            }
             AuthLoginUiEvent.SUBMIT -> beginSubmit(username, password)
             AuthLoginUiEvent.RECOVER_PASSWORD -> sideEffects.recoverPassword()
             AuthLoginUiEvent.USER_AGREEMENT -> sideEffects.openDocument(AppText.Document.USER_AGREEMENT)
@@ -197,6 +202,7 @@ internal fun CampusLoginBinder(
     onDocument: (String) -> Unit,
     onBack: () -> Unit,
     onAccepted: () -> Unit = {},
+    handleSystemBack: Boolean = false,
 ) {
     val mountEpoch by graph.sessions.revision.collectAsState()
     val remembersLogin by graph.sessions.remembersLogin.collectAsState()
@@ -251,6 +257,7 @@ internal fun CampusLoginBinder(
         nextCampusLoginExtraBinding(extraEntry, extraSerial.value)
     }
 
+    if (handleSystemBack) LoginFormBackHandler { core.onEvent(AuthLoginUiEvent.BACK, "", "") }
     val state = core.state
     CampusLoginContent(
         display = CampusLoginDisplay(

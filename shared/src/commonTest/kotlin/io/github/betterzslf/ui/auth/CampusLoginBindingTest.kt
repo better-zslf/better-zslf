@@ -74,24 +74,27 @@ class CampusLoginBindingTest {
     }
 
     @Test
-    fun leavingThePageDropsTheInFlightReceiptWithoutAnyRootAction() = runTest {
+    fun backRetiresAnInFlightSubmissionBeforeDisposalAndRoutesExactlyOnce() = runTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         var calls = 0
         val fixture = ApiTestFixture(MockEngine {
-            calls++; started.complete(Unit); release.await(); respond(LOGIN_REFUSED)
+            calls++; started.complete(Unit); release.await(); respond(LOGIN_SUCCESS)
         }, authenticated = false)
         try {
             val effects = RecordingEffects()
-            val (controller, core) = newCore(fixture, effects, fixture.sessions.revision.value, this)
+            val (_, core) = newCore(fixture, effects, fixture.sessions.revision.value, this)
             val job = assertNotNull(core.beginSubmit("fixture", "fixture"))
             started.await()
-            // The dispose the composition runs on back: the mount is retired before the receipt.
-            controller.close()
+            // Both the arrow and a committed system Back go through this intent.
+            repeat(2) { core.onEvent(AuthLoginUiEvent.BACK, "", "") }
+            assertEquals(CampusLoginPhase.CLOSED, core.state.phase)
+            assertEquals(listOf("back"), effects.log)
             release.complete(Unit)
             job.join()
             assertEquals(CampusLoginPhase.CLOSED, core.state.phase)
-            assertTrue(effects.log.isEmpty(), "a retired receipt must clear no notice and no input")
+            assertEquals(listOf("back"), effects.log, "a retired receipt must clear no notice and no input")
+            assertNull(fixture.sessions.session.value)
             assertEquals(1, calls)
         } finally { release.complete(Unit); fixture.close() }
     }

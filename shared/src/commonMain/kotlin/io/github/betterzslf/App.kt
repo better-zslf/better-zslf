@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +40,7 @@ import io.github.betterzslf.composition.*
 import io.github.betterzslf.navigation.ProductNavigation
 import io.github.betterzslf.navigation.StandardNavigation
 import io.github.betterzslf.navigation.rememberProductBackStack
+import io.github.betterzslf.navigation.rememberProductRootBackStack
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -384,17 +386,38 @@ fun MutableList<NavKey>.pushUnique(route: NavKey, navigation: ProductNavigation 
     } else add(route)
 }
 
-/** Preserve an explicit offline page across Activity recreation while keeping login underneath it. */
-fun MutableList<NavKey>.reconcileLoggedOutRoute(navigation: ProductNavigation = StandardNavigation) {
-    removeAll { !navigation.accepts(it) }
-    val top = lastOrNull()
-    if (top != null && navigation.isOffline(top)) {
-        if (none { it == Route.Login }) add(lastIndex.coerceAtLeast(0), Route.Login)
+/** There is exactly one real root, never a hidden shell behind the login chooser. */
+internal fun canonicalRootStack(stack: List<NavKey>, shellAdmitted: Boolean, navigation: ProductNavigation): List<NavKey> {
+    val admitted = stack.filter(navigation::accepts)
+    val pages = if (shellAdmitted) {
+        admitted.filterNot { it == Route.Main || it == Route.Login || it is Route.TabRoot }
     } else {
-        pushUnique(Route.Login)
+        // Keep the currently visible offline path (including a password reset receipt), but don't
+        // leave protected destinations underneath it for Back or a different account to reveal.
+        admitted.takeLastWhile { it != Route.Main && it != Route.Login && it !is Route.TabRoot && navigation.isOffline(it) }
+    }
+    return listOf(if (shellAdmitted) Route.Main else Route.Login) + pages
+}
+
+private fun MutableList<NavKey>.replaceRootStack(routes: List<NavKey>) {
+    if (size == routes.size && indices.all { this[it] == routes[it] }) return
+    // Apply the whole change at once. NavDisplay must never observe an empty or partially migrated stack.
+    Snapshot.withMutableSnapshot {
+        clear()
+        addAll(routes)
     }
 }
 
+/** Back may remove a destination, but not its base or a newer page replacing it. */
+internal fun MutableList<NavKey>.popRootPage(expected: NavKey? = lastOrNull()): Boolean {
+    if (size <= 1 || lastOrNull() != expected || expected == Route.Login || expected == Route.Main) return false
+    removeAt(lastIndex)
+    return true
+}
+
+fun MutableList<NavKey>.reconcileLoggedOutRoute(navigation: ProductNavigation = StandardNavigation) {
+    replaceRootStack(canonicalRootStack(this, shellAdmitted = false, navigation))
+}
 
 /** Independent academic binding admits the shell without lending campus request authority. */
 fun MutableList<NavKey>.reconcileShellAccess(
@@ -403,10 +426,7 @@ fun MutableList<NavKey>.reconcileShellAccess(
     navigation: ProductNavigation = StandardNavigation,
 ) {
     if (!hasCampusSession && !hasAcademicBinding) reconcileLoggedOutRoute(navigation)
-    else {
-        removeAll { !navigation.accepts(it) || it == Route.Login }
-        if (isEmpty()) add(Route.Main)
-    }
+    else replaceRootStack(canonicalRootStack(this, shellAdmitted = true, navigation))
 }
 
 @Composable
@@ -468,7 +488,7 @@ fun App(platform: PlatformServices = remember { createPlatformServices() }, grap
     // four-tab saved indices once, then retains all five stacks on recreation.
     val navigation = graph.navigation
     key(NavigationLayoutPolicy.SAVED_STATE_SCHEMA) {
-    val root = rememberProductBackStack(navigation, Route.Main)
+    val root = rememberProductRootBackStack(navigation, session != null || hasAcademicBinding)
     val openRoot: (NavKey) -> Unit = { root.pushUnique(it, navigation) }
     // Keep tab navigation outside the login-gated subtree, including across a 401.
     var selected by rememberSaveable { mutableIntStateOf(0) }
@@ -490,55 +510,34 @@ fun App(platform: PlatformServices = remember { createPlatformServices() }, grap
         target.detail?.let { graph.schedule.selectTerm(it.termId) }
         // The encoded selection retains its source term/week, not a guessed current-week course id.
         selected = 1
-        root.removeAll { it != Route.Main }
-        if (root.isEmpty()) root.add(Route.Main)
+        root.replaceRootStack(listOf(Route.Main))
         timetable.clear()
         timetable.add(Route.TabRoot(1))
         target.detail?.let { detail ->
             timetable.pushUnique(Route.Page("scheduledetail", detail.encode(), AppText.Schedule.DETAILS_TITLE))
         }
     }
-    // The root stack owns a single route while a tab is open, so the platform back gesture must
-    // first pop the active tab's stack and then let the system background the task.
-    DisposableEffect(root, tabStacks, selected) {
-        AppBackDispatcher.register {
-            val top = root.lastOrNull()
-            when {
-                top != null && top != Route.Main && top != Route.Login -> {
-                    root.removeLastOrNull()
-                    true
-                }
-                top is Route.Login -> false
-                else -> {
-                    val stack = NavigationLayoutPolicy.stackFor(tabStacks, selected)
-                    if (stack.size > 1) {
-                        stack.removeLastOrNull()
-                        true
-                    } else false
-                }
-            }
-        }
-        onDispose { AppBackDispatcher.register(null) }
-    }
     var previousOwner by rememberSaveable { mutableStateOf(session?.userId) }
     LaunchedEffect(sessionEpoch, hasAcademicBinding) {
-        if (session != null) {
-            val owner = session?.userId
-            if (previousOwner != null && previousOwner != owner) {
-                tabStacks.forEachIndexed { index, stack -> stack.clear(); stack.add(Route.TabRoot(index)) }
-                selected = 0
-                root.removeAll { it != Route.Main && it != Route.Login }
-            }
-            previousOwner = owner
+        val owner = session?.userId
+        if (session != null && previousOwner != null && previousOwner != owner) {
+            tabStacks.forEachIndexed { index, stack -> stack.clear(); stack.add(Route.TabRoot(index)) }
+            selected = 0
+            root.replaceRootStack(listOf(Route.Main))
+        } else {
+            root.reconcileShellAccess(session != null, hasAcademicBinding, navigation)
         }
-        root.reconcileShellAccess(session != null, hasAcademicBinding, navigation)
+        if (session != null) previousOwner = owner
     }
     MiuixTheme(controller = theme, textStyles = remember { ardotTextStyles() }) {
         PlatformAppearance(when (settings.theme) { "Dark" -> true; "Light" -> false; else -> null })
-        // Only campus-bound page owners re-key by epoch; independent dorm and accepted receipts survive.
+        // Only the visible screen's navigation owns Back. With a one-entry root, there is no
+        // in-app predictive transition and Android handles leaving the task itself.
+        val rootTop = root.lastOrNull()
+        val closeRoot: () -> Unit = { root.popRootPage(rootTop) }
         NavDisplay(backStack = root, modifier = Modifier.fillMaxSize().clipToBounds(),
-            onBack = { if (root.size > 1 && root.last() != Route.Login) root.removeLastOrNull() },
-            transition = NavTransitions.MiuixDefault, effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
+            onBack = closeRoot, transition = NavTransitions.MiuixDefault,
+            effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
             entry<Route.Main> {
                 // The timetable is usable without a campus session, so "signed in" is no longer the
                 // only way in: a confirmed academic binding also unlocks the shell. Feature pages
@@ -546,22 +545,23 @@ fun App(platform: PlatformServices = remember { createPlatformServices() }, grap
                 if (session != null || hasAcademicBinding) MainShell(graph, selected, { selected = it }, tabStacks,
                     onAccountRecovery = { root.pushUnique(Route.Page("resetpassword", title = AppText.Recovery.RECOVER_PASSWORD_TITLE)) })
             }
-            entry<Route.Login> {
-                LoginScreen(graph, onDocument = { root.pushUnique(Route.Page("document", it, it)) },
+            entry<Route.Login>(transition = NavTransitions.None, swipeDismiss = NavSwipeDirection.None) {
+                LoginScreen(graph, onDocument = { openRoot(Route.Page("document", it, it)) },
                     onEnter = {
-                        // Entering from the chooser replaces the login surface with the shell; the
-                        // academic binding it was gated on is already stored on this device.
-                        root.clear()
-                        root.add(Route.Main)
+                        // Authentication replaces the base; it never navigates to a second root.
+                        if (root.lastOrNull() == Route.Login &&
+                            (graph.sessions.session.value != null || graph.schedule.state.value.boundAccount != null)) {
+                            root.replaceRootStack(listOf(Route.Main))
+                        }
                     },
                     extraEntry = graph.contributions.offlineEntry,
                     onExtraEntry = openRoot,
-                    onResetPassword = { root.pushUnique(Route.Page("resetpassword", title = AppText.Recovery.RECOVER_PASSWORD_TITLE)) })
+                    onResetPassword = { openRoot(Route.Page("resetpassword", title = AppText.Recovery.RECOVER_PASSWORD_TITLE)) })
             }
-            entry<Route.Page>(swipeDismiss = if (root.lastOrNull()?.let(navigation::swipeDismiss) == false) NavSwipeDirection.None else NavSwipeDirection.LeftToRight) {
-                FeaturePage(graph, it, onOpen = openRoot, onBack = { root.removeLastOrNull() })
+            entry<Route.Page>(swipeDismiss = if (rootTop?.let(navigation::swipeDismiss) == false) NavSwipeDirection.None else NavSwipeDirection.LeftToRight) { page ->
+                FeaturePage(graph, page, onOpen = openRoot, onBack = { root.popRootPage(page) })
             }
-            navigation.registerEntries(this, openRoot, { root.removeLastOrNull() })
+            navigation.registerEntries(this, openRoot, closeRoot)
         }
         if (session != null && root.lastOrNull() == Route.Main) {
             ScheduleBindingPrompt(graph) {
@@ -650,8 +650,9 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                     val railConsumedInsets = if (useRail) WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
                         else WindowInsets(0, 0, 0, 0)
                     Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds().then(capture)) {
+                        val tabTop = stack.lastOrNull()
                         NavDisplay(backStack = stack, modifier = Modifier.fillMaxSize().clipToBounds(),
-                            onBack = { if (stack.size > 1) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,
+                            onBack = { if (stack.size > 1 && stack.lastOrNull() == tabTop && tabTop !is Route.TabRoot) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,
                             effects = NavDisplayEffects(cornerClipRadius = 0.dp)) {
                             entry<Route.TabRoot> { route ->
                                 when (route.index) {

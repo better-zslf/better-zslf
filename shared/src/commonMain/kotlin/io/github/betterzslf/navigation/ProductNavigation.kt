@@ -6,6 +6,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.toMutableStateList
 import io.github.betterzslf.Route
+import io.github.betterzslf.canonicalRootStack
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -95,14 +96,18 @@ object StandardNavigation : ProductNavigation {
 }
 
 /** Explicit product codec saver; never asks MIUIX to serialize the open NavKey supertype. */
-internal fun productBackStackSaver(navigation: ProductNavigation, seed: NavKey): Saver<NavBackStack, String> {
+internal fun productBackStackSaver(
+    navigation: ProductNavigation,
+    seed: NavKey,
+    normalizeRestored: (List<NavKey>) -> List<NavKey> = { it },
+): Saver<NavBackStack, String> {
     require(navigation.accepts(seed)) { "Unsupported navigation seed" }
     return Saver(
         save = { stack -> navigation.encode(stack.toList()) },
         restore = { saved ->
             val restored = runCatching { navigation.decode(saved) }.getOrElse { emptyList() }
             val valid = restored.isNotEmpty() && restored.all(navigation::accepts) && restored.distinct().size == restored.size
-            (if (valid) restored else listOf(seed)).toMutableStateList()
+            normalizeRestored(if (valid) restored else listOf(seed)).toMutableStateList()
         },
     )
 }
@@ -112,4 +117,15 @@ internal fun productBackStackSaver(navigation: ProductNavigation, seed: NavKey):
 fun rememberProductBackStack(navigation: ProductNavigation, seed: NavKey): NavBackStack {
     val saver = remember(navigation, seed) { productBackStackSaver(navigation, seed) }
     return rememberSaveable(navigation.schemaId, seed, saver = saver) { listOf(seed).toMutableStateList() }
+}
+
+/** Migrate restored root keys before giving them to the display; a fresh launch starts on its real root. */
+@Composable
+internal fun rememberProductRootBackStack(navigation: ProductNavigation, shellAdmitted: Boolean): NavBackStack {
+    val seed = if (shellAdmitted) Route.Main else Route.Login
+    val saver = remember(navigation, shellAdmitted) {
+        productBackStackSaver(navigation, seed) { canonicalRootStack(it, shellAdmitted, navigation) }
+    }
+    // Only changing products discards history. Auth changes reconcile the live stack in place.
+    return rememberSaveable(navigation.schemaId, saver = saver) { listOf<NavKey>(seed).toMutableStateList() }
 }

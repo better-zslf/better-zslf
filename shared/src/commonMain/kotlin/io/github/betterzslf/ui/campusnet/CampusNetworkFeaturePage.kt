@@ -18,7 +18,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 /** The independently owned carrier route is not keyed by the campus session epoch. */
 @Composable
 fun DormNetworkFeaturePage(graph: AppGraph, onBack: () -> Unit) {
-    io.github.betterzslf.ui.DormNetworkPage(graph, onBack)
+    io.github.betterzslf.ui.DormNetworkPage(graph, onBack = onBack)
 }
 
 /** Product binding only: fixed epoch sources/controllers, raw input slots, effects and platform actions. */

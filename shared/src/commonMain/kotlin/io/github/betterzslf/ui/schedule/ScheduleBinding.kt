@@ -37,12 +37,14 @@ fun ScheduleBindingPage(
     updatingPassword: Boolean,
     onBack: () -> Unit,
     onBound: (() -> Unit)? = null,
+    handleSystemBack: Boolean = false,
 ) {
     // Observe runtime state for recomposition, but never export it or use a restored revision as authority.
     val state by runtime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val page = remember(runtime, updatingPassword) { ScheduleBindingSession.open(runtime, updatingPassword) }
     DisposableEffect(page) { onDispose { page.close() } }
+    if (handleSystemBack) LoginFormBackHandler { page.back(page.inputGeneration, onBack) }
     val generation = page.inputGeneration
     val display = page.display(state)
     val controls = page.controls(state)

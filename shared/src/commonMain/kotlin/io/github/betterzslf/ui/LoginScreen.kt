@@ -53,7 +53,9 @@ fun LoginScreen(graph: AppGraph, onDocument: (String) -> Unit,
     //
     // Only the stage survives recreation. Campus and academic drafts stay with their own forms.
     var stage by rememberSaveable { mutableStateOf(LoginStage.Chooser) }
-    when (stage) {
+    val renderedStage = stage
+    val returnToChooser: () -> Unit = { if (stage == renderedStage) stage = LoginStage.Chooser }
+    when (renderedStage) {
         LoginStage.Chooser -> AuthChooserContent(
             display = AuthChooserDisplay(
                 showDormLink = true,
@@ -79,19 +81,20 @@ fun LoginScreen(graph: AppGraph, onDocument: (String) -> Unit,
             onExtraEntry = onExtraEntry,
             onResetPassword = onResetPassword,
             onDocument = onDocument,
-            onBack = { stage = LoginStage.Chooser },
+            onBack = returnToChooser,
+            handleSystemBack = true,
         )
         LoginStage.Academic -> io.github.betterzslf.ui.schedule.ScheduleBindingPage(
             runtime = graph.schedule,
             updatingPassword = false,
-            onBack = { stage = LoginStage.Chooser },
-            // Returning to the chooser is deliberate: the chooser is where the account list lives,
-            // and it now shows an explicit way in once at least one account is bound.
-            onBound = { stage = LoginStage.Chooser },
+            onBack = returnToChooser,
+            onBound = returnToChooser,
+            handleSystemBack = true,
         )
         LoginStage.Dorm -> DormNetworkPage(
             graph = graph,
-            onBack = { stage = LoginStage.Chooser },
+            onBack = returnToChooser,
+            handleSystemBack = true,
         )
     }
 }
@@ -120,7 +123,8 @@ private enum class LoginStage { Chooser, Campus, Academic, Dorm }
  * campus page a button into it, so it cannot live only inside the login flow.
  */
 @Composable
-internal fun DormNetworkPage(graph: AppGraph, onBack: () -> Unit) {
+internal fun DormNetworkPage(graph: AppGraph, handleSystemBack: Boolean = false, onBack: () -> Unit) {
+    if (handleSystemBack) LoginFormBackHandler(onBack)
     val session by graph.sessions.session.collectAsState()
     val epoch by graph.sessions.revision.collectAsState()
     // Campus phone provenance changes with its epoch; carrier credentials/session do not.

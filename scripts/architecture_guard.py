@@ -349,7 +349,7 @@ AUTH_SOURCE_HEADERS = {
     "toString": ("fun toString(): String",),
 }
 AUTH_SOURCE_COMPANION_HEADERS = {
-    "capture": ("fun capture(api: ApiClient): CampusLoginSource",),
+    "capture": ("fun capture(api: ApiClient, rememberLogin: Boolean = false): CampusLoginSource",),
 }
 RAW_TYPES = frozenset({"Any", "Json", "JsonObject", "JsonArray", "JsonElement", "JsonPrimitive", "JsonNull"})
 DEPENDENCY_CALLS = frozenset({"api", "implementation", "compileOnly", "runtimeOnly", "compileOnlyApi"})

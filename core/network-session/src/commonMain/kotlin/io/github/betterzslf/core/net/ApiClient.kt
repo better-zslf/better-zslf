@@ -3,6 +3,7 @@ package io.github.betterzslf.core.net
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.result.ApiError
 import io.github.betterzslf.core.result.ApiResult
+import io.github.betterzslf.core.storage.RememberedCampusLogin
 import io.github.betterzslf.core.storage.SessionSnapshot
 import io.github.betterzslf.core.storage.SessionStore
 import io.ktor.client.HttpClient
@@ -24,6 +25,8 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -123,7 +126,34 @@ class ApiClient(
      * before dispatch; the claim-time snapshot is carried to the commit and the latest store
      * state is never re-captured after the await to renew a stale attempt.
      */
-    suspend fun executeLogin(attempt: ApiLoginAttempt, username: String, password: String): ApiLoginOutcome {
+    suspend fun executeLogin(
+        attempt: ApiLoginAttempt, username: String, password: String, rememberLogin: Boolean = false,
+    ): ApiLoginOutcome = executeLogin(attempt, username, password, rememberLogin, expectedOwner = null)
+
+    /** Restore a remembered campus login only when signed out. Never retry the failed API call. */
+    suspend fun loginWithRememberedCredentials(): ApiLoginOutcome? {
+        val saved = sessionStore.takeRememberedLogin() ?: return null
+        val attempt = captureLoginAttempt()
+        check(claimLoginAttempt(attempt))
+        try {
+            val outcome = executeLogin(attempt, saved.username, saved.password, rememberLogin = true, expectedOwner = saved.owner)
+            if (outcome is ApiLoginOutcome.Rejected && outcome.issue in setOf(ApiLoginIssue.AUTHENTICATION, ApiLoginIssue.BUSINESS)) {
+                try {
+                    sessionStore.forgetRejectedLogin(loginAuthority, attempt, saved)
+                } catch (_: Exception) {
+                    return ApiLoginOutcome.Unknown(ApiLoginIssue.STORAGE)
+                }
+            }
+            return outcome
+        } finally {
+            cancelLoginAttempt(attempt)
+        }
+    }
+
+    private suspend fun executeLogin(
+        attempt: ApiLoginAttempt, username: String, password: String, rememberLogin: Boolean, expectedOwner: String?,
+    ): ApiLoginOutcome {
+        currentCoroutineContext().ensureActive()
         // Admission before dispatch: a stale, foreign, cancelled or already-concluded attempt
         // never reaches the network.
         if (!attempt.ownedBy(loginAuthority)) return ApiLoginOutcome.Rejected(ApiLoginIssue.SESSION_CHANGED)
@@ -141,10 +171,15 @@ class ApiClient(
                 if (!sessionStore.isLoginClaimCurrent(loginAuthority, attempt)) {
                     return ApiLoginOutcome.Unknown(ApiLoginIssue.SESSION_CHANGED)
                 }
+                currentCoroutineContext().ensureActive()
                 val session = ApiLoginDecoder.decodeSession(response.data)
                     ?: return ApiLoginOutcome.Unknown(ApiLoginIssue.MALFORMED)
+                val owner = session.userId?.takeIf(String::isNotBlank)
+                if (expectedOwner != null && owner != expectedOwner) return ApiLoginOutcome.Rejected(ApiLoginIssue.AUTHENTICATION)
+                if (rememberLogin && owner == null) return ApiLoginOutcome.Unknown(ApiLoginIssue.MALFORMED)
+                val remembered = owner?.takeIf { rememberLogin }?.let { RememberedCampusLogin(username, password, it) }
                 try {
-                    if (sessionStore.saveLoginIfCurrent(loginAuthority, attempt, expected, session)) {
+                    if (sessionStore.saveLoginIfCurrent(loginAuthority, attempt, expected, session, remembered)) {
                         ApiLoginOutcome.Accepted
                     } else {
                         // The request was already sent and cannot be withdrawn: report the
@@ -374,7 +409,7 @@ class ApiClient(
         try {
             // The store compares epoch + owner + token and clears without suspension on the state
             // dispatcher. Same-value saves/clear-save ABA cannot revive any old request authority.
-            if (requestSession != null) sessionStore.clearIfCurrent(requestSession)
+            if (requestSession != null) sessionStore.expireIfCurrent(requestSession)
         } catch (_: Exception) {
             // SessionStore has already cleared its StateFlow even if private storage failed.
         }

@@ -50,7 +50,16 @@ fun ProfileFeatureScreen(graph: AppGraph, open: (Route) -> Unit) {
     if (session == null) {
         ScrollingPage {
             PageList(title = AppText.Navigation.PROFILE) {
-                item { SectionCard(AppText.Auth.NOT_LOGGED_IN, AppText.Profile.LOG_IN_TO_LOAD_PROFILE_HINT) }
+                item {
+                    SectionCard(AppText.Auth.ENTRY_CAMPUS_TITLE,
+                        if (graph.campusRestoring) AppText.Auth.RESTORING_CAMPUS_LOGIN
+                        else graph.campusRestoreNotice ?: AppText.Profile.LOG_IN_TO_LOAD_PROFILE_HINT,
+                        onClick = { open(Route.Page("campuslogin", title = AppText.Auth.ENTRY_CAMPUS_TITLE)) })
+                }
+                item {
+                    SectionCard(AppText.Settings.SETTINGS_TITLE, AppText.Settings.THEME_RUN_PREFERENCES_AND_LOCAL_DATA_SUMMARY,
+                        onClick = { open(Route.Page("settings", title = AppText.Settings.SETTINGS_TITLE)) })
+                }
             }
         }
     } else key(graph, epoch) {

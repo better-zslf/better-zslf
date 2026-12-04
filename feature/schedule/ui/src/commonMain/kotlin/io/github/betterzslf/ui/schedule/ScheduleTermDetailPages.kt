@@ -173,7 +173,7 @@ public fun ScheduleDetailPage(runtime: ScheduleRuntime, encoded: String, onBack:
                         DetailField(AppText.Schedule.TEACHER_FIELD, primary.teacher)
                         DetailField(AppText.Schedule.LOCATION_FIELD, primary.location)
                         DetailField(AppText.Schedule.WEEKS_FIELD, weeks)
-                        DetailField(AppText.Schedule.REMARK_FIELD, date?.toString().orEmpty())
+                        if (date != null) DetailField(AppText.Schedule.CLASS_DATE, date.toString())
                     }
                 }
             }
@@ -194,10 +194,6 @@ public fun ScheduleDetailPage(runtime: ScheduleRuntime, encoded: String, onBack:
                     ), fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                 }
             }
-        }
-        if (courses.isNotEmpty() && snapshot != null) {
-            if (snapshot.remarks.isNotEmpty()) item("detail-remarks-title") { SectionTitle(AppText.Schedule.REMARKS) }
-            itemsIndexed(snapshot.remarks, key = { index, _ -> "detail-remark:$index" }) { _, remark -> SchedulePanel { Text(remark) } }
         }
     } }
 }

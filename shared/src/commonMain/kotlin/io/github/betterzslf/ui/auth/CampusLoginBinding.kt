@@ -1,10 +1,13 @@
 package io.github.betterzslf.ui.auth
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +31,11 @@ import io.github.betterzslf.feature.auth.campusLoginCredentialsIssue
 import io.github.betterzslf.feature.auth.normalizeCampusLoginUsername
 import io.github.betterzslf.feature.auth.noticeText
 import io.github.betterzslf.ui.AppUiTokens
+import io.github.betterzslf.ui.ConfirmationCheckRow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.PasswordVisibilityIcon
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.isActive
@@ -67,8 +75,8 @@ internal fun resolveCampusLoginExtraEntry(key: String, binding: CampusLoginExtra
     if (binding != null && key == binding.key) binding.target else null
 
 /**
- * The storage-notice whitelist. The graph only ever assigns four existing AppText constants;
- * anything unrecognized falls back to a fixed generic constant, so no arbitrary text reaches
+ * The storage-notice whitelist. Anything unrecognized falls back to a fixed generic constant,
+ * so no arbitrary text reaches
  * the form even if a future caller grows a new notice.
  */
 internal fun storageNoticeText(raw: String): String = when (raw) {
@@ -76,6 +84,7 @@ internal fun storageNoticeText(raw: String): String = when (raw) {
     AppText.App.LOCAL_DATA_CLEAR_BLOCKED_BY_ACTIVITY_HINT,
     AppText.App.LOCAL_DATA_CLEAR_BLOCKED_BY_UPDATE_HINT,
     AppText.App.PARTIAL_LOCAL_DATA_CLEAR_FAILED,
+    AppText.Auth.FORGET_CAMPUS_LOGIN_FAILED,
     -> raw
     else -> AppText.App.SESSION_READ_FAILED_TITLE
 }
@@ -182,30 +191,35 @@ internal class CampusLoginBinderCore(
 @Composable
 internal fun CampusLoginBinder(
     graph: AppGraph,
-    mountEpoch: Long,
-    username: String,
-    onUsername: (String) -> Unit,
-    password: String,
-    onPassword: (String) -> Unit,
-    visible: Boolean,
-    onVisible: (Boolean) -> Unit,
-    extraEntry: ContributedOfflineEntry?,
-    onExtraEntry: (NavKey) -> Unit,
-    onResetPassword: (() -> Unit)?,
+    extraEntry: ContributedOfflineEntry? = null,
+    onExtraEntry: (NavKey) -> Unit = {},
+    onResetPassword: (() -> Unit)? = null,
     onDocument: (String) -> Unit,
     onBack: () -> Unit,
+    onAccepted: () -> Unit = {},
 ) {
+    val mountEpoch by graph.sessions.revision.collectAsState()
+    val remembersLogin by graph.sessions.remembersLogin.collectAsState()
+    var username by remember(graph, mountEpoch) { mutableStateOf("") }
+    var password by remember(graph, mountEpoch) { mutableStateOf("") }
+    var visible by remember(graph, mountEpoch) { mutableStateOf(false) }
+    var rememberLogin by remember(graph, mountEpoch) { mutableStateOf(remembersLogin) }
+    val currentRemember by rememberUpdatedState(rememberLogin)
+    val currentAccepted by rememberUpdatedState(onAccepted)
     val scope = rememberCoroutineScope()
+    val currentEpoch by rememberUpdatedState(mountEpoch)
     val preflight: () -> Boolean = {
-        // UX preflight only, never an atomic commit: single state-dispatcher reads.
         scope.isActive && graph.applicationScope.isActive &&
-            !graph.clearingLocalData && graph.sessions.revision.value == mountEpoch
+            !graph.clearingLocalData && graph.sessions.revision.value == currentEpoch
     }
     // Mounted on the graph alone: an own-accepted epoch advance must not rebuild or close this
     // controller, or it would kill its own receipt before the continuation is consumed.
     val controller = remember(graph) {
         CampusLoginController(
-            sourceFactory = { ApiCampusLoginSource.capture(graph.api) },
+            sourceFactory = {
+                graph.stopCampusRestore()
+                ApiCampusLoginSource.capture(graph.api, currentRemember)
+            },
             isCurrent = preflight,
         )
     }
@@ -216,7 +230,6 @@ internal fun CampusLoginBinder(
     val currentResetPassword by rememberUpdatedState(onResetPassword)
     val currentDocument by rememberUpdatedState(onDocument)
     val currentExtraEntry by rememberUpdatedState(onExtraEntry)
-    val currentPassword by rememberUpdatedState(onPassword)
     val core = remember(controller, scope) {
         CampusLoginBinderCore(controller, scope, object : CampusLoginBinderSideEffects {
             override fun back() { currentBack() }
@@ -224,7 +237,11 @@ internal fun CampusLoginBinder(
             override fun openDocument(id: String) { currentDocument(id) }
             override fun openExtraEntry(target: NavKey) { currentExtraEntry(target) }
             override fun clearStorageNotice() { graph.clearStorageNotice() }
-            override fun clearPassword() { currentPassword("") }
+            override fun clearPassword() {
+                password = ""
+                visible = false
+                currentAccepted()
+            }
         })
     }
     // One binding per extra-entry render generation; old keys resolve against nothing.
@@ -249,24 +266,27 @@ internal fun CampusLoginBinder(
         onEvent = { event -> core.onEvent(event, username, password) },
         onExtraEntry = { key -> core.onExtraEntry(key, extraBinding) },
         accountField = {
-            TextField(value = username, onValueChange = { value ->
-                core.onEdit(); onUsername(value)
-            }, label = AppText.Auth.STUDENT_NUMBER_FIELD,
-                singleLine = true, cornerRadius = AppUiTokens.FieldRadius, enabled = !state.busy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+            TextField(value = username, onValueChange = { value -> core.onEdit(); username = value },
+                label = AppText.Auth.STUDENT_NUMBER_FIELD, singleLine = true, cornerRadius = AppUiTokens.FieldRadius,
+                enabled = !state.busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ButtonHeight).testTag("username"))
         },
         passwordField = {
-            // S01: the reveal control lives in the field's own trailing slot. The password is
-            // submitted exactly as typed — only the student number is ever trimmed.
-            TextField(value = password, onValueChange = { value ->
-                core.onEdit(); onPassword(value)
-            }, label = AppText.Auth.PASSWORD_FIELD,
-                singleLine = true, cornerRadius = AppUiTokens.FieldRadius, enabled = !state.busy,
-                visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+            TextField(value = password, onValueChange = { value -> core.onEdit(); password = value },
+                label = AppText.Auth.PASSWORD_FIELD, singleLine = true, cornerRadius = AppUiTokens.FieldRadius,
+                enabled = !state.busy, visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                trailingIcon = { PasswordVisibilityIcon(visible, { onVisible(!visible) }) },
+                trailingIcon = { PasswordVisibilityIcon(visible, { visible = !visible }) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ButtonHeight).testTag("password"))
+        },
+        rememberChoice = {
+            Column {
+                ConfirmationCheckRow(rememberLogin, AppText.Auth.REMEMBER_LOGIN,
+                    modifier = Modifier.testTag("rememberCampusLogin"), enabled = !state.busy,
+                    onCheckedChange = { core.onEdit(); rememberLogin = it })
+                Text(AppText.Auth.REMEMBER_LOGIN_HINT, modifier = Modifier.padding(bottom = 4.dp),
+                    fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            }
         },
     )
 }

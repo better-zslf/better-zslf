@@ -24,6 +24,8 @@ internal fun samplingChoices(current: Int): List<Int> = (listOf(10, 15, 30, 60) 
 fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
     val settings by graph.settings.settings.collectAsState()
     val storageError by graph.settings.error.collectAsState()
+    val remembersLogin by graph.sessions.remembersLogin.collectAsState()
+    val session by graph.sessions.session.collectAsState()
     var clear by remember { mutableStateOf(false) }
     val modes = listOf("System", "Light", "Dark")
     val themeNames = listOf(AppText.Settings.FOLLOW_SYSTEM, AppText.Settings.LIGHT_THEME, AppText.Settings.DARK_THEME)
@@ -55,6 +57,15 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
             item { SectionTitle(AppText.Settings.LOCAL_DATA_TITLE) }
             graph.storageNotice?.let { notice -> item { InfoBanner(notice, title = AppText.App.LOCAL_DATA_NOTICE, tone = UiTone.Warning) } }
             item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
+                if (remembersLogin || graph.storageNotice == AppText.Auth.FORGET_CAMPUS_LOGIN_FAILED) {
+                    ArrowPreference(AppText.Auth.FORGET_CAMPUS_LOGIN, summary = AppText.Auth.FORGET_CAMPUS_LOGIN_HINT,
+                        onClick = graph::forgetCampusLogin)
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                } else if (session != null) {
+                    ArrowPreference(AppText.Auth.ENABLE_CAMPUS_AUTO_LOGIN, summary = AppText.Auth.ENABLE_CAMPUS_AUTO_LOGIN_HINT,
+                        onClick = { open(Route.Page("campuslogin", title = AppText.Auth.ENTRY_CAMPUS_TITLE)) })
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                }
                 ArrowPreference(title = if (graph.clearingLocalData) AppText.Settings.CLEARING_LOCAL_DATA else AppText.Settings.CLEAR_LOCAL_DATA,
                     summary = AppText.Settings.CLEAR_DATA_STOPS_ACTIVITY_AND_LOGS_OUT_HINT,
                     enabled = !graph.clearingLocalData, onClick = { if (!graph.clearingLocalData) clear = true })

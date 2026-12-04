@@ -3,10 +3,6 @@ package io.github.betterzslf.feature.services.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -17,10 +13,8 @@ import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.PageList
 import io.github.betterzslf.ui.ScrollingPage
 import io.github.betterzslf.ui.SectionTitle
-import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.appSquircleClip
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
@@ -28,26 +22,12 @@ import io.github.betterzslf.ui.AppCard
 /** Pure catalog content: no repositories, graph, navigation types, permissions or edition flags. */
 @Composable
 fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
-    // Past a dozen entries, scanning section headings is slower than typing two characters.
-    // The filter itself lives in ServicesUiState so it is testable without a UI host.
-    var query by remember { mutableStateOf("") }
-    val visible = remember(state, query) { state.filtered(query) }
     ScrollingPage {
         PageList(title = state.title) {
-            item("services-search") {
-                TextField(value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(), label = state.searchLabel,
-                    singleLine = true, cornerRadius = AppUiTokens.FieldRadius)
+            item("services-intro") {
+                Text(state.introduction, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp, lineHeight = 20.sp)
             }
-            if (query.isBlank()) {
-                item("services-intro") {
-                    Text(state.introduction, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 14.sp, lineHeight = 20.sp)
-                }
-            }
-            if (visible.isEmptyCatalog()) {
-                item("services-search-empty") { EmptyCard(state.searchEmptyLabel) }
-            }
-            visible.sections.forEach { section ->
+            state.sections.forEach { section ->
                 item("section:${section.id}:title") { SectionTitle(section.title) }
                 item("section:${section.id}:entries") {
                     AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(vertical = 4.dp)) {
@@ -55,7 +35,7 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
                             ArrowPreference(title = entry.title, summary = entry.summary,
                                 enabled = entry.enabled,
                                 insideMargin = PaddingValues(AppUiTokens.CardPadding),
-                                onClick = { visible.eventFor(entry.id)?.let(onEvent) },
+                                onClick = { state.eventFor(entry.id)?.let(onEvent) },
                                 startAction = {
                                     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                                         Box(Modifier.size(12.dp).appSquircleClip(6.dp).background(entry.accent.color()))

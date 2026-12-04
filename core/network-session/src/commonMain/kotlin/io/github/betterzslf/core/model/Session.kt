@@ -5,7 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** Only the login response is persisted; username/password are never stored. */
+/** The login response only; optional remembered credentials never appear in a Session. */
 @Serializable
 data class Session(
     val token: String,

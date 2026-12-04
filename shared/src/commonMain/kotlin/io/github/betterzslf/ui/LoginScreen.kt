@@ -51,17 +51,8 @@ fun LoginScreen(graph: AppGraph, onDocument: (String) -> Unit,
     // form for that choice. Dormitory network is a secondary option, so it stays a small link
     // rather than a third card. Anything that signs in ends up in the same session gate.
     //
-    // This root binder keeps only what never crosses into the feature content: the saveable
-    // stage, the raw credential drafts and the reveal flag (all mounted outside the stage
-    // switch, exactly as before), and the chooser's page routing. The campus form's controller,
-    // job and banner now live in CampusLoginBinder; the chooser and campus layouts are the
-    // feature content's, which reports typed intents back here.
-    val epoch by graph.sessions.revision.collectAsState()
+    // Only the stage survives recreation. Campus and academic drafts stay with their own forms.
     var stage by rememberSaveable { mutableStateOf(LoginStage.Chooser) }
-    var username by rememberSaveable(graph, epoch) { mutableStateOf("") }
-    // Do not key the chooser/Dorm subtree: its independent carrier session must stay mounted.
-    var password by remember(graph, epoch) { mutableStateOf("") }
-    var visible by remember(graph, epoch) { mutableStateOf(false) }
     when (stage) {
         LoginStage.Chooser -> AuthChooserContent(
             display = AuthChooserDisplay(
@@ -69,7 +60,10 @@ fun LoginScreen(graph: AppGraph, onDocument: (String) -> Unit,
                 campusBound = graph.sessions.session.collectAsState().value != null,
                 academicBound = graph.schedule.state.collectAsState().value.boundAccount != null,
             ),
-            onEvent = chooser@{ event -> when (event) {
+            status = (if (graph.campusRestoring) AppText.Auth.RESTORING_CAMPUS_LOGIN else graph.campusRestoreNotice)?.let { message ->
+                @Composable { InfoBanner(message, tone = if (graph.campusRestoring) UiTone.Neutral else UiTone.Warning) }
+            },
+            onEvent = { event -> when (event) {
                 AuthLoginUiEvent.CHOOSE_CAMPUS -> stage = LoginStage.Campus
                 AuthLoginUiEvent.CHOOSE_ACADEMIC -> stage = LoginStage.Academic
                 AuthLoginUiEvent.CHOOSE_DORM -> stage = LoginStage.Dorm
@@ -81,13 +75,6 @@ fun LoginScreen(graph: AppGraph, onDocument: (String) -> Unit,
         )
         LoginStage.Campus -> CampusLoginBinder(
             graph = graph,
-            mountEpoch = epoch,
-            username = username,
-            onUsername = { username = it },
-            password = password,
-            onPassword = { password = it },
-            visible = visible,
-            onVisible = { visible = it },
             extraEntry = extraEntry,
             onExtraEntry = onExtraEntry,
             onResetPassword = onResetPassword,

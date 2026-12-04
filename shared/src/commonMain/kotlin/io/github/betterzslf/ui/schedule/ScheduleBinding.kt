@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -56,17 +58,22 @@ fun ScheduleBindingPage(
             else -> Unit
         } },
         accountField = {
-            TextField(page.draft.account, { value -> page.accountChanged(generation, value) },
+            // IME edits can arrive more than once per frame; use the live editor revision for
+            // text updates. Buttons keep their rendered revision and cannot confirm a newer draft.
+            TextField(page.draft.account, { value -> page.accountChanged(page.inputGeneration, value) },
                 label = AppText.Schedule.ACCOUNT_FIELD, singleLine = true, enabled = page.inputsEnabled,
-                modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.FieldRadius)
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ButtonHeight).testTag("academicAccount"),
+                cornerRadius = AppUiTokens.FieldRadius)
         },
         passwordField = {
-            TextField(page.draft.password, { value -> page.passwordChanged(generation, value) },
+            TextField(page.draft.password, { value -> page.passwordChanged(page.inputGeneration, value) },
                 label = AppText.Schedule.PASSWORD_FIELD, singleLine = true, enabled = page.inputsEnabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 visualTransformation = if (page.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 // S01: reveal control in the field's own trailing slot, not a separate row.
                 trailingIcon = { PasswordVisibilityIcon(page.showPassword, { page.togglePassword(generation) }) },
-                modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.FieldRadius)
+                modifier = Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ButtonHeight).testTag("academicPassword"),
+                cornerRadius = AppUiTokens.FieldRadius)
         })
 }

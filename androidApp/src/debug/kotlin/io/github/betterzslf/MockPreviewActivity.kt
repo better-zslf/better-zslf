@@ -10,6 +10,10 @@ import io.github.betterzslf.core.storage.MemoryKeyValueStore
 import io.github.betterzslf.platform.PlatformServices
 import io.github.betterzslf.platform.createPlatformServices
 import io.ktor.client.HttpClient
+import io.ktor.http.content.OutgoingContent
+import io.ktor.http.parseQueryString
+import io.ktor.http.HttpStatusCode
+import java.util.Base64
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.ContentType
@@ -26,13 +30,15 @@ import kotlinx.serialization.json.put
  * Debug-only synthetic preview surface. Absent from release.
  *
  * Purpose: render every screen against made-up data so the UI can be screenshotted and compared
- * with the design file. It never reaches the network, never reads a real account, and stores
- * everything in a [MemoryKeyValueStore] that dies with the process.
+ * with the design file. It never reaches the network or reads a real account. Preview state is
+ * in-memory unless an isolated install explicitly runs the encrypted-storage acceptance fixture.
  *
  * Intent extras (all optional):
  *  - `theme` = `light` | `dark`      force the appearance instead of following the system
  *  - `signed_in` = `false`           start on the entry chooser instead of the shell
  *  - `academic` = `false`            skip the synthetic academic (timetable) binding
+ *  - `auth_fixture` = `manual` | `expire` | `reject` | `resume` — exercise the real encrypted
+ *    store only in the isolated .scheduleprobe install. No pre-seeded credentials or network access.
  */
 class MockPreviewActivity : ComponentActivity() {
 
@@ -42,15 +48,47 @@ class MockPreviewActivity : ComponentActivity() {
         val light = intent.getStringExtra("theme")?.equals("light", ignoreCase = true) == true
         val signedIn = intent.getStringExtra("signed_in")?.equals("false", ignoreCase = true) != true
         val bindAcademic = intent.getStringExtra("academic")?.equals("false", ignoreCase = true) != true
-
+        val authFixture = intent.getStringExtra("auth_fixture")?.takeIf {
+            packageName.endsWith(".scheduleprobe") && it in setOf("manual", "expire", "reject", "resume")
+        }
+        // A deliberately isolated install is the only mode allowed to write real encrypted storage.
         val base = createPlatformServices()
         val platform = object : PlatformServices by base {
-            override val storage = MemoryKeyValueStore()
+            override val storage = if (authFixture != null) base.storage else MemoryKeyValueStore()
             override val versionName = "1.0.0-rc39-pro"
             override fun openUrl(url: String) = Unit
+            override fun openPortalGateway(url: String) = false
             override fun copyToClipboard(text: String) = true
             override fun httpClient() = HttpClient(MockEngine { request ->
-                val body = MockResponses.respond(request.url.host, request.url.encodedPath, request.url.parameters)
+                val path = request.url.encodedPath
+                val academic = request.url.host == ACADEMIC_HOST
+                if (authFixture != null) {
+                    if (academic && path.endsWith("/LoginToXk")) {
+                        val form = (request.body as? OutgoingContent.ByteArrayContent)?.bytes()?.decodeToString().orEmpty()
+                        val encode = { value: String -> Base64.getEncoder().encodeToString(value.encodeToByteArray()) }
+                        if (request.headers[HttpHeaders.Authorization] != null ||
+                            parseQueryString(form)["encoded"] != encode(MockResponses.ACADEMIC_USER) + "%%%" + encode("synthetic")) {
+                            return@MockEngine respond("", HttpStatusCode.Unauthorized)
+                        }
+                        android.util.Log.i("AccountFixture", "academic-accepted")
+                    } else if (!academic && path.endsWith("/app/login")) {
+                        if (authFixture == "reject" || request.url.parameters["username"] != "900100" ||
+                            request.url.parameters["password"] != "campus-fixture") {
+                            android.util.Log.i("AccountFixture", "campus-rejected")
+                            return@MockEngine respond("", HttpStatusCode.Unauthorized)
+                        }
+                        android.util.Log.i("AccountFixture", "campus-accepted")
+                    } else {
+                        val token = request.headers[HttpHeaders.Authorization]
+                        if ((authFixture == "expire" && token == SYNTHETIC_TOKEN) ||
+                            (authFixture == "reject" && token in setOf(SYNTHETIC_TOKEN, "synthetic-offline-replacement"))) {
+                            return@MockEngine respond("", HttpStatusCode.Unauthorized)
+                        }
+                    }
+                }
+                val body = if (authFixture == "expire" && path.endsWith("/app/login"))
+                    MockResponses.login("synthetic-offline-replacement")
+                else MockResponses.respond(request.url.host, path, request.url.parameters)
                 respond(
                     content = body,
                     headers = headersOf(
@@ -71,6 +109,11 @@ class MockPreviewActivity : ComponentActivity() {
         setContent {
             App(platform, graphProvider = { graph })
             LaunchedEffect(Unit) {
+                if (authFixture != null) {
+                    graph.schedule.state.first { it.owner != null }
+                    graph.schedule.dismissBindingPrompt()
+                    return@LaunchedEffect
+                }
                 if (signedIn) {
                     graph.sessions.save(Session(SYNTHETIC_TOKEN, MockResponses.userInfoObject,
                         buildJsonObject { put("id", SYNTHETIC_OWNER) }))
@@ -105,14 +148,16 @@ private object MockResponses {
 
     const val ACADEMIC_USER = "fixture-student"
 
+    fun login(token: String) = envelope(buildJsonObject {
+        put("accessToken", token)
+        put("userInfo", userInfoObject)
+        put("deptInfo", buildJsonObject { put("id", SYNTHETIC_OWNER) })
+    })
+
     fun respond(host: String, path: String, parameters: io.ktor.http.Parameters): String {
         if (host == ACADEMIC_HOST) return academic(path)
         return when {
-            path.endsWith("/app/login") -> envelope(buildJsonObject {
-                put("accessToken", SYNTHETIC_TOKEN)
-                put("userInfo", userInfoObject)
-                put("deptInfo", buildJsonObject { put("id", SYNTHETIC_OWNER) })
-            })
+            path.endsWith("/app/login") -> login(SYNTHETIC_TOKEN)
             path.endsWith("/app/appUser/getUserInfo") -> envelope(buildJsonObject {
                 put("userInfo", userInfoObject)
             })

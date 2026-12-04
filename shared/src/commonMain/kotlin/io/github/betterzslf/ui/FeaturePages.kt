@@ -32,6 +32,10 @@ fun FeaturePage(graph: AppGraph, page: Route.Page, onOpen: (NavKey) -> Unit, onB
         "schedule", "schedulebind", "scheduleterms", "scheduledetail", "schedulemanage", "schedulereminders", "schedulewidget", "scheduleperiods" -> io.github.betterzslf.ui.schedule.SchedulePage(graph, page, onOpen, onBack)
         "settings" -> SettingsScreen(graph, onOpen, onBack)
         "password" -> PasswordScreen(graph, onBack)
+        "campuslogin" -> io.github.betterzslf.ui.auth.CampusLoginBinder(graph,
+            onBack = onBack, onAccepted = onBack,
+            onResetPassword = { onOpen(Route.Page("resetpassword", title = AppText.Recovery.RECOVER_PASSWORD_TITLE)) },
+            onDocument = { onOpen(Route.Page("document", it, it)) })
         "resetpassword" -> io.github.betterzslf.ui.accountrecovery.AccountRecoveryPage(graph, onBack)
         "document" -> ContentPage(graph, page, onOpen, onBack)
         "runs", "rundetail", "runrecords", "runrecord", "runtracker" -> RunFeaturePage(graph, page, onOpen, onBack, graph.runRuntime,

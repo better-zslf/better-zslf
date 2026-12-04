@@ -3,6 +3,9 @@ package io.github.betterzslf.ui.schedule
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.ui.*
 import top.yukonga.miuix.kmp.basic.*
@@ -22,7 +25,20 @@ fun ScheduleBindingPromptContent(visible: Boolean, onEvent: (ScheduleBindingUiEv
     }
 }
 
-/** Full binding layout. The product owns both raw input slots and every operation capability. */
+/**
+ * Full binding layout on the shared account-entry template, so the timetable's academic form and
+ * the campus login form share one page shape.
+ *
+ * The two-step contract is unchanged and still visible as steps: test the connection first, then
+ * confirm. It is expressed as ONE primary action whose label follows the reachable step
+ * ([AppText.Schedule.TEST_CONNECTION] until the account is verified, [AppText.Schedule.CONFIRM_BINDING]
+ * after), never as two competing buttons — and nothing here claims the account is signed in or
+ * bound until runtime has actually confirmed the commit and the page has left.
+ *
+ * The product still owns both raw input slots and every operation capability: this content holds
+ * no credential value, opens no session and starts no request. It reports the typed intents the
+ * controls admit and nothing else.
+ */
 @Composable
 fun ScheduleBindingPageContent(
     display: ScheduleBindingDisplay,
@@ -32,40 +48,48 @@ fun ScheduleBindingPageContent(
     passwordField: @Composable () -> Unit,
 ) {
     val dispatch: (ScheduleBindingUiEvent) -> Unit = { if (controls.allows(it)) onEvent(it) }
-    Screen(if (display.updatingPassword) AppText.Schedule.UPDATE_CREDENTIALS else AppText.Schedule.BIND_TITLE,
-        onBack = if (controls.canBack) ({ dispatch(ScheduleBindingUiEvent.BACK) }) else null) { padding ->
-        PageList(padding) {
-            item("binding-explanation") { InfoBanner(AppText.Schedule.READ_ONLY_HINT, tone = UiTone.Neutral) }
-            item("binding-security") { InfoBanner(AppText.Schedule.SECURITY_HINT, tone = UiTone.Neutral) }
-            if (!display.hasSlot) item("binding-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
-            if (display.storageFailure) item("binding-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
-            item("binding-inputs") {
-                SchedulePanel {
-                    accountField()
-                    passwordField()
-                }
+    AccountLoginPage(
+        title = if (display.updatingPassword) AppText.Schedule.UPDATE_CREDENTIALS else AppText.Schedule.BIND_TITLE,
+        subtitle = AppText.Auth.ENTRY_ACADEMIC_SUBTITLE,
+        onBack = if (controls.canBack) ({ dispatch(ScheduleBindingUiEvent.BACK) }) else null,
+    ) {
+        // Blocking reasons come first: they gate both steps below, so they read before the form.
+        if (!display.hasSlot) item("binding-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
+        if (display.storageFailure) item("binding-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
+        item("binding-account") { accountField() }
+        item("binding-password") { passwordField() }
+        item("binding-security") {
+            Text(AppText.Schedule.SECURITY_HINT, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
+        display.runtimeMessage?.let { message ->
+            item("binding-runtime-message") { InfoBanner(message.text(), tone = UiTone.Warning) }
+        }
+        item("binding-status") {
+            when {
+                display.testing -> ScheduleProgress(AppText.Schedule.TESTING)
+                display.saving -> ScheduleProgress(AppText.Common.SUBMITTING)
+                controls.canConfirm -> InfoBanner(AppText.Schedule.VERIFY_PASSED,
+                    title = AppText.Schedule.accountLabel(display.verifiedLabel), tone = UiTone.Positive)
+                else -> InfoBanner(display.notice.text(), tone = display.notice.tone())
             }
-            item("binding-verification") {
-                when {
-                    display.testing -> ScheduleProgress(AppText.Schedule.TESTING)
-                    controls.canConfirm -> InfoBanner(AppText.Schedule.VERIFY_PASSED,
-                        title = AppText.Schedule.accountLabel(display.verifiedLabel), tone = UiTone.Positive)
-                    else -> InfoBanner(display.notice.text(), tone = UiTone.Neutral)
-                }
-            }
-            display.runtimeMessage?.let { message ->
-                item("binding-runtime-message") { InfoBanner(message.text(), tone = UiTone.Warning) }
-            }
-            item("binding-test") {
-                Button(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.ButtonRadius,
-                    minHeight = AppUiTokens.ButtonHeight, enabled = controls.canVerify,
-                    onClick = { dispatch(ScheduleBindingUiEvent.VERIFY) }) { Text(AppText.Schedule.TEST_CONNECTION) }
-            }
-            item("binding-confirm") {
-                PrimaryAction(AppText.Schedule.CONFIRM_BINDING, enabled = controls.canConfirm,
-                    onClick = { dispatch(ScheduleBindingUiEvent.CONFIRM) })
-            }
-            if (display.saving) item("binding-saving") { ScheduleProgress(AppText.Common.SUBMITTING) }
+        }
+        item("binding-action") {
+            // The confirm step owns the action from the moment runtime accepts the confirmation
+            // too, so a save in progress never relabels itself back to "test".
+            val confirming = controls.canConfirm || display.saving
+            PrimaryAction(
+                text = if (confirming) AppText.Schedule.CONFIRM_BINDING else AppText.Schedule.TEST_CONNECTION,
+                enabled = !display.saving && (if (confirming) controls.canConfirm else controls.canVerify),
+                modifier = Modifier.testTag(if (confirming) "bindingConfirm" else "bindingVerify"),
+                onClick = { dispatch(if (confirming) ScheduleBindingUiEvent.CONFIRM else ScheduleBindingUiEvent.VERIFY) },
+            )
         }
     }
+}
+
+/** A failed step must not read like a neutral hint; a stale input reads as a caution. */
+private fun ScheduleBindingNotice.tone(): UiTone = when (this) {
+    ScheduleBindingNotice.VERIFY_FAILED, ScheduleBindingNotice.SAVE_FAILED -> UiTone.Negative
+    ScheduleBindingNotice.INPUT_CHANGED -> UiTone.Warning
+    ScheduleBindingNotice.NOT_VERIFIED -> UiTone.Neutral
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.core.net.ApiClient
+import io.github.betterzslf.core.net.ApiLoginOutcome
 import io.github.betterzslf.core.storage.SessionStore
 import io.github.betterzslf.data.AppRepositories
 import io.github.betterzslf.feature.settings.SettingsStore
@@ -45,9 +46,11 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CoroutineScope
@@ -137,15 +140,68 @@ class AppGraph(
             schedule.reloadFromStorage()
             schedule.onForeground()
         }
-        applicationScope.launch {
-            sessions.session.collect { session ->
-                if (session != null) onForeground()
-            }
-        }
     }
     fun onForeground() {
+        restoreCampusLogin()
         applicationScope.launch { schedule.onForeground() }
     }
+
+    internal var campusRestoring by mutableStateOf(false)
+        private set
+    internal var campusRestoreNotice by mutableStateOf<String?>(null)
+        private set
+    private var campusRestoreJob: Job? = null
+
+    private fun restoreCampusLogin() {
+        if (sessions.session.value != null || !sessions.remembersLogin.value || clearingLocalData || closing || campusRestoreJob != null) return
+        campusRestoring = true
+        val restore = applicationScope.launch(start = CoroutineStart.LAZY) {
+            val job = currentCoroutineContext()[Job]
+            try {
+                // Leave the session publication frame before claiming another login.
+                yield()
+                val outcome = api.loginWithRememberedCredentials()
+                if (campusRestoreJob === job && !clearingLocalData && sessions.session.value == null) {
+                    campusRestoreNotice = when (outcome) {
+                        is ApiLoginOutcome.Rejected -> AppText.Auth.AUTO_LOGIN_REJECTED
+                        is ApiLoginOutcome.Unknown -> AppText.Auth.AUTO_LOGIN_INCOMPLETE
+                        else -> campusRestoreNotice
+                    }
+                }
+            } finally {
+                if (campusRestoreJob === job) {
+                    campusRestoreJob = null
+                    campusRestoring = false
+                }
+            }
+        }
+        campusRestoreJob = restore
+        restore.start()
+    }
+
+    private fun watchCampusExpiry() {
+        applicationScope.launch {
+            sessions.session.collect { if (it == null) restoreCampusLogin() }
+        }
+    }
+
+    internal fun stopCampusRestore() {
+        val job = campusRestoreJob
+        campusRestoreJob = null
+        campusRestoring = false
+        campusRestoreNotice = null
+        job?.cancel()
+    }
+
+    internal fun forgetCampusLogin() {
+        stopCampusRestore()
+        if (runCatching { sessions.forgetRememberedLogin() }.isFailure) {
+            storageNotice = AppText.Auth.FORGET_CAMPUS_LOGIN_FAILED
+        } else if (storageNotice == AppText.Auth.FORGET_CAMPUS_LOGIN_FAILED) {
+            clearStorageNotice()
+        }
+    }
+
     val productIdentity = productComposition.identity
     private fun publicRunPreferences() = publicRunPreferences(settings.settings.value, sessions.session.value)
     private fun publicRunPreferences(settings: io.github.betterzslf.feature.settings.AppSettings,
@@ -215,6 +271,7 @@ class AppGraph(
     fun logout() {
         // Campus logout must NOT clear the timetable: the academic binding has its own credentials
         // and survives a campus session ending. Only an explicit local-data wipe removes it.
+        stopCampusRestore()
         val sessionOk = runCatching { repositories.auth.logout() }.isSuccess
         if (!sessionOk) {
             storageNotice = AppText.App.SESSION_CLEANUP_FAILED_OLD_SESSION_MAY_REAPPEAR_HINT
@@ -223,6 +280,7 @@ class AppGraph(
     fun clearLocalData() {
         if (clearingLocalData || closing) return
         clearingLocalData = true
+        stopCampusRestore()
         applicationScope.launch {
             var retiredProduct = false
             try {
@@ -272,6 +330,7 @@ class AppGraph(
     }
     private val closeMutex = Mutex()
     private val shutdownResult = CompletableDeferred<Unit>()
+    init { watchCampusExpiry() }
     /** Native/UI disposal requests cleanup; tests/product hosts may await shutdown explicitly. */
     fun close() {
         if (closing) return

@@ -59,7 +59,7 @@ import platform.darwin.OSStatus
  * App-private, non-synchronizing Keychain records. The service is always included, including
  * in clear(), so unrelated Keychain entries are untouched. No shared access group is used.
  *
- * Callers persist session/settings only, never login passwords. Keychain failures propagate;
+ * App credentials may be stored here after user confirmation. Keychain failures propagate;
  * error messages contain only the operation and OSStatus, never keys, values, or account data.
  */
 internal class KeychainKeyValueStore(private val service: String) : KeyValueStore {

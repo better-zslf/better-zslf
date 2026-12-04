@@ -42,6 +42,7 @@ import io.github.betterzslf.ui.appSquircleClip
 fun AuthChooserContent(
     display: AuthChooserDisplay,
     onEvent: (AuthLoginUiEvent) -> Unit,
+    status: (@Composable () -> Unit)? = null,
 ) {
     val dispatch: (AuthLoginUiEvent) -> Unit = { onEvent(it) }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
@@ -60,6 +61,7 @@ fun AuthChooserContent(
                         textAlign = TextAlign.Center)
                 }
             }
+            if (status != null) item("login-status") { status() }
             item {
                 LoginEntryCard(
                     title = AppText.Auth.ENTRY_CAMPUS_TITLE,

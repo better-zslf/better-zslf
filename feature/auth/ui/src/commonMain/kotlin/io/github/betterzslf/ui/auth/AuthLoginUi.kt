@@ -1,9 +1,8 @@
 package io.github.betterzslf.ui.auth
 
 /**
- * The nine user intents of the login surface, collected whole from the original chooser and
- * campus form. Zero payload by design: no field text, credential, NavKey or route crosses this
- * API, and nothing was added or removed from the user-visible behavior.
+ * The user intents of the chooser and campus form. Zero payload by design: no field text,
+ * credential, NavKey or route crosses this API.
  *
  *  CHOOSE_CAMPUS     tap the 掌上莲峰 entry card
  *  CHOOSE_ACADEMIC   tap the 教务系统 entry card

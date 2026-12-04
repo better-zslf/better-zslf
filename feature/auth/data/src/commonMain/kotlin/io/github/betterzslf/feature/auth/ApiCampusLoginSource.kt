@@ -15,13 +15,17 @@ import io.github.betterzslf.core.net.ApiLoginOutcome
 class ApiCampusLoginSource private constructor(
     private val api: ApiClient,
     private val attempt: ApiLoginAttempt,
+    private val rememberLogin: Boolean,
 ) : CampusLoginSource {
     override fun claim(): Boolean = api.claimLoginAttempt(attempt)
 
     override fun isCurrent(): Boolean = api.isLoginAttemptCurrent(attempt)
 
-    override suspend fun submit(username: String, password: String): CampusLoginOutcome =
-        api.executeLogin(attempt, username, password).toCampusLoginOutcome()
+    override suspend fun submit(username: String, password: String): CampusLoginOutcome {
+        val outcome = api.executeLogin(attempt, username, password, rememberLogin)
+        if (outcome != ApiLoginOutcome.Accepted) cancel()
+        return outcome.toCampusLoginOutcome()
+    }
 
     override fun cancel() { api.cancelLoginAttempt(attempt) }
 
@@ -36,7 +40,8 @@ class ApiCampusLoginSource private constructor(
          * store state is read or mutated. Capture cannot fail and never returns null; only a
          * later explicit claim turns the fixed attempt into the store-wide latest SUBMIT.
          */
-        fun capture(api: ApiClient): CampusLoginSource = ApiCampusLoginSource(api, api.captureLoginAttempt())
+        fun capture(api: ApiClient, rememberLogin: Boolean = false): CampusLoginSource =
+            ApiCampusLoginSource(api, api.captureLoginAttempt(), rememberLogin)
     }
 }
 

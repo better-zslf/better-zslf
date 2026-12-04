@@ -114,7 +114,8 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
             item("reminders-capsule-text") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                     SwitchPreference(checked = state.capsuleLongText,
                         title = AppText.Schedule.CAPSULE_TEXT_TITLE,
-                        summary = AppText.Schedule.CAPSULE_TEXT_SUMMARY,
+                        summary = if (capabilities.vendor == ScheduleVendor.MEIZU) AppText.Schedule.CAPSULE_FLYME_TEXT_SUMMARY
+                            else AppText.Schedule.CAPSULE_TEXT_SUMMARY,
                         enabled = state.owner != null && !state.busy && !applying,
                         onCheckedChange = { long -> if (!applying) {
                             applying = true

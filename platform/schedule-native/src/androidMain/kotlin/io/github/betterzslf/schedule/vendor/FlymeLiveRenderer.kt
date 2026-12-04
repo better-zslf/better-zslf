@@ -11,14 +11,14 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
-import android.view.View
+import android.os.SystemClock
 import android.widget.RemoteViews
 import io.github.betterzslf.core.text.AppText.NativeSchedule
 import io.github.betterzslf.core.text.AppText.Schedule
 import io.github.betterzslf.feature.schedule.ScheduleLiveClock
 import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.ScheduleLiveState
-import kotlin.math.roundToInt
+import io.github.betterzslf.feature.schedule.scheduleLiveCountdownBase
 
 /**
  * Meizu Flyme live-notification (实况通知) renderer.
@@ -44,14 +44,12 @@ import kotlin.math.roundToInt
  * - the expanded card must supply a content view: Flyme ignores the notification's own title/text,
  *   and a promoted ongoing notification forbids custom views, which is why the Android 16 path and
  *   this one can never be the same notification;
- * - the pill's text comes from a single short string (`chip`), because a longer phrase did not
- *   survive the round trip;
- * - the displayed minute and progress are snapshots. The engine re-publishes them at minute and phase boundaries.
+ * - Flyme's pill accepts a string, not a clock. Production uses the absolute bell time there so a
+ *   cached pill never contradicts the countdown in the expanded card;
+ * - a standard RemoteViews Chronometer ticks inside the expanded card. The engine still owns the
+ *   progress bar and phase boundaries, which are not animated by the chronometer.
  */
 internal class FlymeLiveRenderer : VendorLiveRenderer {
-
-    /** The id [publish] last used, so [cancel] withdraws the card even if the caller changed it. */
-    private var lastNotificationId: Int = VENDOR_LIVE_NOTIFICATION_ID
 
     /**
      * Flyme exists only on Meizu/Mblu hardware, and there is no capability flag to read: the demos
@@ -63,8 +61,6 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
 
     override fun publish(context: Context, data: VendorLiveData): Boolean {
         if (!isFlymeFamily()) return false
-        // A stale phase would pin a card that already ended; let the caller clear it instead.
-        if (data.deadlineAtMillis <= System.currentTimeMillis()) return false
         // Gate on permission here rather than in isSupported: the ROM is still capable, this post
         // simply cannot be shown, and the caller must fall back exactly as if the vendor refused.
         if (!notificationsAllowed(context)) return false
@@ -72,12 +68,16 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
         return runCatching {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             ensureChannel(manager)
+            val base = scheduleLiveCountdownBase(data.deadlineAtMillis, System.currentTimeMillis(), SystemClock.elapsedRealtime())
+                ?: return false
+            val bell = ScheduleLiveClock.hhmm(data.deadlineAtMillis)
+            val payload = data.copy(chip = Schedule.liveFlymeDeadline(bell, data.betweenClasses))
             val builder = Notification.Builder(context, channelId())
                 .setSmallIcon(notificationIcon(context))
                 // Readable fallback for the shade and for lock-screen settings: if Flyme ignores the
                 // whole live payload, the user still gets a truthful ongoing card.
                 .setContentTitle(data.title)
-                .setContentText(data.status)
+                .setContentText(if (data.betweenClasses) Schedule.liveAt(bell) else Schedule.liveUntil(bell))
                 .setContentIntent(openIntent(context))
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 // Same privacy stance as the native card: the public (lock-screen) version never
@@ -90,22 +90,22 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
                 .setWhen(data.deadlineAtMillis)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
-                // Safety net: if the boundary alarm is missed, the system removes the stale card
-                // instead of leaving a countdown that has gone past zero on screen.
-                .setTimeoutAfter((data.deadlineAtMillis - System.currentTimeMillis()).coerceAtLeast(MIN_TIMEOUT_MILLIS))
-                .addExtras(liveExtras(context, data, capsuleView(context, views, data)))
+                .addExtras(liveExtras(context, payload, capsuleView(context, views, payload)))
             // Required, not optional: without a custom content view Flyme has nothing to expand and
             // only the pill (or nothing at all) is shown.
-            val content = contentView(context, data) ?: return false
+            val content = LiveCard.build(context, payload, countdownBase = base) ?: return false
             // Inflate locally before posting. A RemoteViews that the host cannot apply renders as a
             // completely blank card -- which is indistinguishable from "Flyme ignored the payload"
             // and cost several debug rounds. `apply` here throws on the same faults the host would
             // hit (missing resource, bad id, unsupported method), so a broken layout fails loudly
             // and the caller falls back to the standard notification instead.
             content.apply(context, android.widget.FrameLayout(context))
-            builder.setCustomContentView(content)
+            // Invalidate a late render instead of displaying a negative timer. Android removes a
+            // missed phase at the bell even if the app's next alarm is deferred by the ROM.
+            val remainingAtPost = base - SystemClock.elapsedRealtime()
+            if (remainingAtPost <= 0L) return false
+            builder.setCustomContentView(content).setTimeoutAfter(remainingAtPost)
             manager.notify(data.notificationId, builder.build())
-            lastNotificationId = data.notificationId
             true
         }.getOrDefault(false)
     }
@@ -131,16 +131,15 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
         withLegacyIsLive: Boolean = true,
         progress: Float? = null,
         longCapsule: Boolean = false,
+        liveCountdown: Boolean = false,
     ): Boolean {
-        if (!isFlymeFamily() || !notificationsAllowed(context)) return false
-        val views = resolve(context) ?: return false
         val data = VendorLiveData(
             title = label,
             subtitle = state.title,
             status = state.text,
             progress = progress ?: state.progress,
             chip = state.chip,
-            deadlineAtMillis = state.endsAtMillis,
+            deadlineAtMillis = if (liveCountdown && state.phase == ScheduleLivePhase.BEFORE_NEXT) state.startsAtMillis else state.endsAtMillis,
             // The detail columns and start clock have to be copied here explicitly: dropping them
             // was why the three-column card stayed blank even after the mock state was filled.
             teacher = state.teacher,
@@ -152,6 +151,9 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
             capsuleLongText = longCapsule,
             notificationId = id,
         )
+        if (liveCountdown) return publish(context, data)
+        if (!isFlymeFamily() || !notificationsAllowed(context)) return false
+        val views = resolve(context) ?: return false
         return runCatching {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             ensureChannel(manager)
@@ -183,20 +185,8 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
     }
 
     override fun cancel(context: Context) {
-        // Cancel the id that was actually posted plus the shared default: a replay of an old alarm
-        // or a process restart can leave a card behind under either.
-        //
-        // The test id is deliberately exempt. It is posted by the user's own "test live
-        // notification" action rather than derived from the timetable, so reconcile -- which runs on
-        // every tick and cancels the vendor card whenever no class is live -- must not withdraw it
-        // out from under them a second after they asked for it.
-        runCatching {
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            if (lastNotificationId != VENDOR_LIVE_TEST_NOTIFICATION_ID) {
-                manager.cancel(lastNotificationId)
-            }
-            if (lastNotificationId != VENDOR_LIVE_NOTIFICATION_ID) manager.cancel(VENDOR_LIVE_NOTIFICATION_ID)
-        }
+        // Only the timetable's production identity; demos are managed separately.
+        context.getSystemService(NotificationManager::class.java)?.cancel(VENDOR_LIVE_NOTIFICATION_ID)
     }
 
     /**
@@ -463,8 +453,5 @@ internal class FlymeLiveRenderer : VendorLiveRenderer {
 
         const val MAIN_ACTIVITY = "io.github.betterzslf.MainActivity"
         const val OPEN_INTENT_REQUEST = 5
-
-        /** `setTimeoutAfter` treats 0/negative as "no timeout", so never post below one second. */
-        const val MIN_TIMEOUT_MILLIS = 1_000L
     }
 }

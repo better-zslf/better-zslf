@@ -1,5 +1,6 @@
 package io.github.betterzslf.schedule.vendor
 
+import android.app.NotificationManager
 import android.content.Context
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.ScheduleLivePhase
@@ -27,6 +28,7 @@ import io.github.betterzslf.platform.ScheduleVendor
 internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRenderer> = defaultRenderers()) {
 
     private var active: VendorLiveRenderer? = null
+    private var checkedColdCancellation = false
 
     /** True when a vendor renderer claimed this device. */
     fun supportsVendor(context: Context): Boolean = renderers.any { runCatching { it.isSupported(context) }.getOrDefault(false) }
@@ -87,6 +89,7 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
         if (!VendorLivePolicy.mayClaim(vendor, rendererSupports = true, rendererDelivered = delivered)) return false
         active?.takeIf { it !== renderer }?.let { runCatching { it.cancel(context) } }
         active = renderer
+        checkedColdCancellation = true
         return true
     }
 
@@ -107,8 +110,19 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
     }
 
     fun cancel(context: Context) {
-        active?.let { runCatching { it.cancel(context) } }
+        val renderer = active
         active = null
+        if (renderer != null) {
+            runCatching { renderer.cancel(context) }
+        } else if (!checkedColdCancellation) {
+            // NotificationManager can retain a card after the app process dies. A fresh dispatcher
+            // has no renderer to cancel it; clear the two production identities, never the demos.
+            checkedColdCancellation = runCatching {
+                val manager = requireNotNull(context.getSystemService(NotificationManager::class.java))
+                manager.cancel(VENDOR_LIVE_NOTIFICATION_ID)
+                manager.cancel(XiaomiLiveRenderer.TAG, VENDOR_LIVE_NOTIFICATION_ID)
+            }.isSuccess
+        }
     }
 
     private companion object {

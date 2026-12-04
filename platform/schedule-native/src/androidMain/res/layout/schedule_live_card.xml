@@ -38,14 +38,6 @@
             android:textSize="17sp"
             android:textStyle="bold" />
 
-        <!--
-          A TextView whose wording matches the status-bar capsule.
-
-          A Chronometer was tried here and reverted. It ticks every second, so the card read 43:29
-          while the capsule read 33分 and the two looked like they disagreed about the same class.
-          Minute granularity is what both surfaces promise; the accurate fix was to wake exactly
-          when the minute changes, not to tick more often.
-        -->
         <TextView
             android:id="@+id/schedule_live_status"
             android:layout_width="wrap_content"
@@ -54,6 +46,18 @@
             android:maxLines="1"
             android:textSize="14sp"
             android:textStyle="bold" />
+
+        <!-- Production Flyme cards tick in the host process; other vendors and scripted demos
+             keep the snapshot TextView. Both modes reuse the same layout and detail columns. -->
+        <Chronometer
+            android:id="@+id/schedule_live_countdown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:maxLines="1"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!--

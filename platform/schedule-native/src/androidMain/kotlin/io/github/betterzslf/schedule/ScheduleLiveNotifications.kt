@@ -86,6 +86,11 @@ internal class ScheduleLiveNotifications(private val context: Context) {
     }
 
     fun post(state: ScheduleLiveState, revision: String): Boolean {
+        if (state.deadlineMillis() <= System.currentTimeMillis()) {
+            lastReason = "expired"
+            withdrawCard()
+            return false
+        }
         if (!notificationsEnabled()) {
             lastReason = "disabled"
             withdrawCard()

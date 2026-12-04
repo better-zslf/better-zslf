@@ -1,5 +1,6 @@
 package io.github.betterzslf.schedule.vendor
 
+import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.ScheduleLiveState
 import io.github.betterzslf.platform.ScheduleVendor
@@ -22,6 +23,15 @@ class LiveCardContractTest {
             setOf(ScheduleVendor.XIAOMI, ScheduleVendor.VIVO, ScheduleVendor.MEIZU),
             VendorLivePolicy.claimed,
         )
+    }
+
+    @Test fun flymeCapsuleShowsABellTimeRatherThanAStaleMinute() {
+        val start = AppText.Schedule.liveFlymeDeadline("10:00", betweenClasses = true)
+        val end = AppText.Schedule.liveFlymeDeadline("10:45", betweenClasses = false)
+        assertEquals("10:00上课", start)
+        assertEquals("10:45下课", end)
+        assertTrue(start.length <= 7 && end.length <= 7)
+        assertEquals("高等数学 · 10:00上课", AppText.Schedule.liveCapsulePhrase("高等数学", start))
     }
 
     @Test fun theStateCarriesEveryFieldTheCardDraws() {

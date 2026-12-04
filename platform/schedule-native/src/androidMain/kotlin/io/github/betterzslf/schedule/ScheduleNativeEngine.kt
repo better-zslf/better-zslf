@@ -249,17 +249,20 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         if (capability.notificationsGranted) refreshVisibleNotifications(projection) else cancelLessonNotifications()
         // Muting the one-shot reminder channel must not suppress the separate live card.
         val livePublication = publication?.takeIf { projection.status in LIVE_STATUSES && appNotificationsAllowed() }
+        // Reminder bookkeeping can cross a bell. Resolve and schedule the live card from
+        // the latest wall clock, not the time captured before all that work.
+        val liveNow = System.currentTimeMillis()
         var livePosted = false
         var wakeForLiveProgress = false
         lastColumnsTrace = "no active card"
         if (livePublication != null) {
-            val liveBlocks = liveBlocksFor(projection, now)
-            val liveState = liveNotifications.resolve(livePublication.ownerRevision, liveBlocks, now)
+            val liveBlocks = liveBlocksFor(projection, liveNow)
+            val liveState = liveNotifications.resolve(livePublication.ownerRevision, liveBlocks, liveNow)
             if (liveState != null) {
                 lastColumnsTrace = "phase=${liveState.phase}; teacherPresent=${liveState.teacher.isNotBlank()}; periods=${liveState.periodText}"
             }
             val vendorClaimed = liveState != null && vendorLive.publish(
-                context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = now)
+                context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = liveNow)
             wakeForLiveProgress = scheduleNativeLiveProgressNeedsWakeup(capability.vendor, vendorClaimed)
             if (!vendorClaimed) vendorLive.cancel(context)
             livePosted = if (liveState == null || vendorClaimed) {
@@ -281,14 +284,14 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         }
         if (!ScheduleWidgets.update(context, projection)) success = false
 
-        val liveRefresh = if (livePublication != null) scheduleNativeLiveRefresh(projection.occurrences, now) else null
+        val liveRefresh = if (livePublication != null) scheduleNativeLiveRefresh(projection.occurrences, liveNow) else null
         val widgetOrReminderBoundary = if (ScheduleWidgets.hasWidgets(context) || canRemind) {
             scheduleNextBoundaryMillis(projection.occurrences, now)
         } else null
         val boundary = listOfNotNull(liveRefresh?.transitionAtMillis, widgetOrReminderBoundary).minOrNull()
-        // Reserve Android's allow-while-idle quota for bells/reminders. Flyme's live text and bar
-        // are snapshots, so a visible card needs a regular wakeup even while the screen sleeps.
-        // In Doze, Android can defer that wakeup; when the screen turns on, catch up from the clock.
+        // Reserve Android's allow-while-idle quota for phase transitions/reminders. Flyme's ratio
+        // bar is still a snapshot; the host now advances the countdown independently, so even if
+        // Doze defers this cosmetic refresh the time remains correct.
         if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, boundary, capability.exactAlarmsAllowed,
                 RedrawDelivery.BOUNDARY, rearm)) success = false
         val progressDelivery = if (wakeForLiveProgress) RedrawDelivery.FLYME_PROGRESS else RedrawDelivery.PASSIVE_PROGRESS
@@ -301,7 +304,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
 
     private var screenOnReceiver: BroadcastReceiver? = null
 
-    /** Registered only for a posted Flyme card; no polling/extra wake while the device is idle. */
+    /** Best-effort visibility catch-up for the snapshot progress bar; not the countdown clock. */
     private fun setScreenOnRefresh(enabled: Boolean) {
         val registered = screenOnReceiver
         if (!enabled && registered != null) {
@@ -336,7 +339,9 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val parts = uri.pathSegments
         val path = parts.singleOrNull()
         if (path == SCHEDULE_RECONCILE_PATH || path == SCHEDULE_LIVE_PROGRESS_PATH) {
-            if (redrawAlarms[path]?.timeMillis?.let { it <= System.currentTimeMillis() } == true) redrawAlarms.remove(path)
+            // These PendingIntents are one-shot. A queued broadcast can outlive a wall-clock
+            // adjustment; don't let its consumed entry suppress rearming at the same target.
+            redrawAlarms.remove(path)
             reconcile()
             return
         }

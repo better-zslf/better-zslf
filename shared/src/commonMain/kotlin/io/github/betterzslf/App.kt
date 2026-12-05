@@ -93,15 +93,22 @@ import top.yukonga.miuix.kmp.icon.glass.Contacts
  */
 internal const val ScheduleSlotKey: String = "local-timetable"
 
-class AppGraph(
+class AppGraph internal constructor(
     val platform: PlatformServices,
-    private val productComposition: ProductComposition = StandardComposition,
-    scheduleNativeFactory: () -> ScheduleNativeBridge = ::createScheduleNativeBridge,
+    private val productComposition: ProductComposition,
+    scheduleNativeFactory: () -> ScheduleNativeBridge,
+    campusNowMillis: () -> Long,
 ) {
+    constructor(
+        platform: PlatformServices,
+        productComposition: ProductComposition = StandardComposition,
+        scheduleNativeFactory: () -> ScheduleNativeBridge = ::createScheduleNativeBridge,
+    ) : this(platform, productComposition, scheduleNativeFactory, { Clock.System.now().toEpochMilliseconds() })
+
     val sessions = SessionStore(platform.storage)
     val settings = SettingsStore(platform.storage)
     private val http = platform.httpClient()
-    val api = ApiClient(http, sessions)
+    val api = ApiClient(http, sessions, nowMillis = campusNowMillis)
     val repositories = AppRepositories(api, sessions)
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val runPreviewSource: io.github.betterzslf.feature.run.api.RunPreviewSource by lazy {

@@ -9,6 +9,7 @@ import io.github.betterzslf.Route
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.platform.ScheduleVendor
 import io.github.betterzslf.platform.ScheduleWidgetKind
 import io.github.betterzslf.ui.*
@@ -23,7 +24,8 @@ import io.github.betterzslf.ui.AppCard
 
 @Composable
 internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> Unit, onBack: () -> Unit) {
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
+    val state = observed.atServiceHours(scheduleDisplayClock())
     val native = runtime.native
     val capabilities by native.capabilities.collectAsState()
     val scope = rememberCoroutineScope()
@@ -175,11 +177,21 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
             // needs instead of leaving a generic "restricted" line they cannot act on.
             if (state.pendingReminderCourses > 0) item("reminders-pending") { InfoBanner(AppText.Schedule.pendingReminders(state.pendingReminderCourses), tone = UiTone.Warning) }
             if (state.sourceSnapshot?.complete == false) item("reminders-partial") { InfoBanner(AppText.Schedule.PARTIAL_HINT, tone = UiTone.Warning) }
+            // Reminders are computed from the cached timetable, so a shut academic door changes
+            // nothing here -- say that instead of letting the page read as unavailable.
+            if (state.serviceClosed) item("reminders-service-closed") {
+                InfoBanner(if (state.sourceSnapshot != null) AppText.Schedule.REMINDERS_OFFLINE_HINT
+                    else AppText.Schedule.REMINDERS_OFFLINE_NO_SOURCE, tone = UiTone.Neutral)
+            }
             item("reminders-source") { SchedulePanel {
                 Text(AppText.Schedule.reminderSource(state.sourceSnapshot?.term?.name ?: AppText.Common.NOT_PROVIDED))
                 ScheduleSyncStamp(state.sourceSnapshot?.syncedAtMillis ?: 0)
             } }
-            state.message?.takeIf(String::isNotBlank)?.let { message -> item("reminders-message") { InfoBanner(message, tone = UiTone.Warning) } }
+            // This page is about local notification behaviour, not the timetable's own status, so
+            // it keeps its single-message row and renders no credential row of its own: a rejected
+            // password must still reach the user here, while advice it cannot act on is dropped.
+            schedulePageRuntimeMessage(state, credentialsRowShown = false)
+                ?.let { message -> item("reminders-message") { InfoBanner(message, tone = UiTone.Warning) } }
             notice?.let { message -> item("reminders-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
             if (applying) item("reminders-applying") { ScheduleProgress(AppText.Common.SUBMITTING) }
         }

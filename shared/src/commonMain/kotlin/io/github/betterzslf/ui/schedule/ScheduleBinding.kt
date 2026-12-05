@@ -12,6 +12,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import io.github.betterzslf.AppGraph
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -39,8 +40,9 @@ fun ScheduleBindingPage(
     onBound: (() -> Unit)? = null,
     handleSystemBack: Boolean = false,
 ) {
-    // Observe runtime state for recomposition, but never export it or use a restored revision as authority.
-    val state by runtime.state.collectAsState()
+    // Observe a clock-adjusted display snapshot; actions still use the runtime's live lease and checks.
+    val observed by runtime.state.collectAsState()
+    val state = observed.atServiceHours(scheduleDisplayClock())
     val scope = rememberCoroutineScope()
     val page = remember(runtime, updatingPassword) { ScheduleBindingSession.open(runtime, updatingPassword) }
     DisposableEffect(page) { onDispose { page.close() } }

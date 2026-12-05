@@ -841,6 +841,44 @@ class ScheduleRuntimeServiceHoursTest {
         runtime.close()
     }
 
+    @Test fun coldStartSelectsCachedTermsAndPublishesLocalReminderEditsWithoutRequests() = runTest {
+        val historical = ScheduleTerm("2025-2026-2", "合成历史学期", false)
+        val uncached = ScheduleTerm("2025-2026-1", "未缓存的合成学期", false)
+        val terms = listOf(term, historical, uncached)
+        val store = MemoryKeyValueStore()
+        val initial = runtime(Backend(terms, ::snapshot), store)
+        initial.setOwner("owner-a")
+        bind(initial)
+        initial.selectTerm(historical.id)
+        assertEquals(historical.id, initial.state.value.snapshot?.term?.id)
+        initial.close()
+
+        val backend = Backend(terms, ::snapshot)
+        val native = Native()
+        val offline = runtime(backend, store, native) { night }
+        offline.setOwner("owner-a")
+        assertTrue(offline.state.value.serviceClosed)
+        assertEquals(historical.id, offline.state.value.snapshot?.term?.id)
+        assertEquals(ScheduleNativeStatus.CACHED, native.publications.last().status)
+        assertEquals(term.id, native.publications.last().snapshot?.term?.id)
+        offline.selectTerm(uncached.id)
+        assertNull(offline.state.value.snapshot)
+        assertEquals(term.id, offline.state.value.sourceSnapshot?.term?.id)
+        offline.selectTerm(historical.id)
+        assertEquals(historical.id, offline.state.value.snapshot?.term?.id)
+        offline.setReminders(enabled = true, leadMinutes = 25)
+        assertTrue(offline.setCapsuleLongText(true))
+        assertTrue(native.publications.last().remindersEnabled)
+        assertEquals(25, native.publications.last().reminderLeadMinutes)
+        assertTrue(native.publications.last().capsuleLongText)
+        assertEquals(ScheduleNativeStatus.CACHED, native.publications.last().status)
+        assertEquals(term.id, native.publications.last().snapshot?.term?.id)
+        assertTrue(SchedulePersistence(store).peek()?.dailyAttempts.orEmpty().isEmpty())
+        assertEquals(0, backend.authCalls)
+        assertEquals(0, backend.fetchCalls)
+        offline.close()
+    }
+
     @Test fun theWindowDoesNotSpendTheDailyAttemptSoTheDayStillSyncsAfterSix() = runTest {
         val backend = Backend(listOf(term), ::snapshot)
         val store = MemoryKeyValueStore()

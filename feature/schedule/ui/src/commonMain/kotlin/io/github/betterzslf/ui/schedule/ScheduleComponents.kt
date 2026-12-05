@@ -33,7 +33,7 @@ public fun scheduleDisplayClock(): Long {
     val now by produceState(Clock.System.now().toEpochMilliseconds()) {
         while (true) {
             value = Clock.System.now().toEpochMilliseconds()
-            delay(60_000L)
+            delay(60_000L - value.mod(60_000L))
         }
     }
     return now
@@ -112,26 +112,44 @@ public fun ScheduleCourseCard(course: ScheduleCourse, periods: List<SchedulePeri
     }
 }
 
+/**
+ * Renders [scheduleStatusRows] and nothing else, so every page can call this unconditionally.
+ *
+ * A healthy cached timetable yields no rows, which is what lets the week board stop keeping its own
+ * "is anything worth reporting" list: that list left out the closed window, and a board that stays
+ * open past 23:00 then showed a stale week with no explanation.
+ */
 public fun LazyListScope.scheduleStatusItems(state: ScheduleState, onUpdateCredentials: () -> Unit) {
-    if (state.storageFailure) item("schedule-storage-warning") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
-    if (state.reauthenticating) item("schedule-reauth") { ScheduleProgress(AppText.Schedule.REAUTHENTICATING) }
-    else if (state.busy && state.snapshot != null) item("schedule-syncing") { ScheduleProgress(AppText.Schedule.SYNCING) }
-    if (state.serviceClosed) item("schedule-service-closed") {
-        InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral)
-    }
-    state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("schedule-message") {
-        InfoBanner(message, title = if (state.snapshot != null) AppText.Schedule.CACHE_RETAINED_HINT else AppText.Common.READ_FAILED,
-            tone = UiTone.Warning)
-    } }
-    if (state.needsCredentials && !state.serviceClosed) item("schedule-needs-credentials") {
-        Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
-            InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning)
-            PrimaryAction(AppText.Schedule.UPDATE_CREDENTIALS, onClick = onUpdateCredentials, enabled = !state.busy)
+    scheduleStatusRows(state).forEach { row ->
+        when (row) {
+            ScheduleStatusRow.StorageFailure -> item("schedule-storage-warning") {
+                InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning)
+            }
+            ScheduleStatusRow.Reauthenticating -> item("schedule-reauth") {
+                ScheduleProgress(AppText.Schedule.REAUTHENTICATING)
+            }
+            ScheduleStatusRow.Syncing -> item("schedule-syncing") { ScheduleProgress(AppText.Schedule.SYNCING) }
+            is ScheduleStatusRow.ServiceClosed -> item("schedule-service-closed") {
+                InfoBanner(row.text, tone = UiTone.Neutral)
+            }
+            is ScheduleStatusRow.Message -> item("schedule-message") {
+                InfoBanner(row.text,
+                    title = if (row.retainsCache) AppText.Schedule.CACHE_RETAINED_HINT else AppText.Common.READ_FAILED,
+                    tone = UiTone.Warning)
+            }
+            ScheduleStatusRow.NeedsCredentials -> item("schedule-needs-credentials") {
+                Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+                    InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning)
+                    PrimaryAction(AppText.Schedule.UPDATE_CREDENTIALS, onClick = onUpdateCredentials, enabled = !state.busy)
+                }
+            }
+            ScheduleStatusRow.Partial -> item("schedule-partial") {
+                InfoBanner(AppText.Schedule.PARTIAL_HINT, tone = UiTone.Warning)
+            }
+            is ScheduleStatusRow.Warnings -> {
+                item("schedule-warnings-title") { SectionTitle(AppText.Schedule.WARNINGS) }
+                row.items.forEachIndexed { index, warning -> item("schedule-warning:$index") { InfoBanner(warning, tone = UiTone.Warning) } }
+            }
         }
-    }
-    state.snapshot?.let { snapshot ->
-        if (!snapshot.complete) item("schedule-partial") { InfoBanner(AppText.Schedule.PARTIAL_HINT, tone = UiTone.Warning) }
-        if (snapshot.warnings.isNotEmpty()) item("schedule-warnings-title") { SectionTitle(AppText.Schedule.WARNINGS) }
-        snapshot.warnings.forEachIndexed { index, warning -> item("schedule-warning:$index") { InfoBanner(warning, tone = UiTone.Warning) } }
     }
 }

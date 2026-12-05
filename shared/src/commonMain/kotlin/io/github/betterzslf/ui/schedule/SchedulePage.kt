@@ -20,6 +20,7 @@ import io.github.betterzslf.AppGraph
 import io.github.betterzslf.Route
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -85,9 +86,10 @@ fun SchedulePage(graph: AppGraph, page: Route.Page, onOpen: (Route) -> Unit, onB
 @Composable
 fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
     val runtime = graph.schedule
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
     val scope = rememberCoroutineScope()
     val now = scheduleDisplayClock()
+    val state = observed.atServiceHours(now)
     val snapshot = state.snapshot
     val body = scheduleBody(state)
     val settings by graph.settings.settings.collectAsState()
@@ -117,7 +119,8 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
             if (snapshot != null && body == ScheduleBody.SCHEDULE) {
                 ScheduleWeekScreenContent(
                     snapshot = snapshot, state = state, dayList = dayList, now = now,
-                    hiddenDays = hiddenDays, headingActions = headingActions, openTermWeek = openTermWeek, openDetail = onOpen,
+                    hiddenDays = hiddenDays, headingActions = headingActions, openTermWeek = openTermWeek,
+                    openBinding = openBinding, openDetail = onOpen,
                 )
             } else {
                 PageList(title = AppText.Schedule.TITLE, actions = headingActions) {
@@ -138,13 +141,13 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
                         }
                         ScheduleBody.FIRST_SYNC -> if (!state.reauthenticating) item("schedule-first-sync") { ScheduleProgress(AppText.Schedule.FIRST_SYNC) }
                         ScheduleBody.NO_CACHE -> {
-                            // After 23:00 the honest advice is "come back after 06:00", not
-                            // "connect to the network": the binding is intact, the door is shut.
-                            item("schedule-no-cache") { InfoBanner(
-                                if (state.serviceClosed) AppText.Schedule.CACHE_ONLY_NO_CACHE else AppText.Schedule.NO_CACHE,
-                                tone = UiTone.Neutral) }
-                            item("schedule-no-cache-refresh") { PrimaryAction(AppText.Common.REFRESH, enabled = !state.busy,
-                                onClick = refresh) }
+                            // The status rows above speak first; this body only adds the sentence
+                            // they cannot, and never repeats one of theirs.
+                            scheduleNoCacheNotice(state)?.let { notice ->
+                                item("schedule-no-cache") { InfoBanner(notice, tone = UiTone.Neutral) }
+                            }
+                            item("schedule-no-cache-refresh") { PrimaryAction(AppText.Common.REFRESH,
+                                enabled = !state.busy, onClick = refresh) }
                         }
                         ScheduleBody.SCHEDULE -> Unit
                     }
@@ -164,6 +167,7 @@ private fun ScheduleWeekScreenContent(
     hiddenDays: Set<Int>,
     headingActions: @Composable RowScope.() -> Unit,
     openTermWeek: () -> Unit,
+    openBinding: () -> Unit,
     openDetail: (Route) -> Unit,
 ) {
     val mappedToday = remember(snapshot, state.selectedWeek, now) {
@@ -183,10 +187,11 @@ private fun ScheduleWeekScreenContent(
         }
         // Ardot P39 has no "下一节" hero card on the week board — that belongs to the P00 首页
         // tab. Showing one here also leaked tomorrow's class as "下一节" after today ended.
-        if (state.busy || state.reauthenticating || state.message != null || state.needsCredentials ||
-            !snapshot.complete || snapshot.warnings.isNotEmpty() || state.storageFailure) {
-            scheduleStatusItems(state, { openTermWeek() })
-        }
+        //
+        // Unconditional: the renderer emits no rows for a healthy cached board, so there is nothing
+        // to suppress here, and the earlier hand-maintained "is anything wrong" list was exactly how
+        // the 23:00 shutdown went unreported on a board that stayed open across it.
+        scheduleStatusItems(state, openBinding)
         item("schedule-board") {
             ScheduleBoardCardContainer {
                 if (dayList) {

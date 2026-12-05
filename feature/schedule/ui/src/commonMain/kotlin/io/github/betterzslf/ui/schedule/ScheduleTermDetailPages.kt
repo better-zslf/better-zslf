@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -26,7 +27,8 @@ import top.yukonga.miuix.kmp.basic.BreadcrumbItem
 
 @Composable
 public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
+    val state = observed.atServiceHours(scheduleDisplayClock())
     val scope = rememberCoroutineScope()
     val weeks = remember(state.snapshot, state.selectedWeek) { scheduleUiWeeks(state.snapshot, state.selectedWeek) }
     // The service returns years of history; keep this term and its immediate neighbours.
@@ -35,10 +37,9 @@ public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
         if (state.owner == null) item("selector-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
         if (state.busy) item("selector-loading") { ScheduleProgress(AppText.Common.LOADING) }
         if (state.serviceClosed) item("selector-service-closed") {
-            InfoBanner(if (state.snapshot == null && state.boundAccount != null) AppText.Schedule.CACHE_ONLY_NO_CACHE
-                else AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral)
+            InfoBanner(scheduleServiceClosedCopy(state), tone = UiTone.Neutral)
         }
-        state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
+        scheduleRuntimeMessage(state)?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
         item("selector-term-title") { SectionTitle(AppText.Schedule.TERMS) }
         // Ardot P40: terms are full-width pills in a wrapping row, the selected one filled primary.
         item("selector-terms") {

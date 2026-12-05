@@ -5,16 +5,18 @@ import androidx.compose.runtime.*
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.platform.ScheduleWidgetKind
 import io.github.betterzslf.ui.*
 import top.yukonga.miuix.kmp.basic.*
 
 @Composable
 public fun ScheduleWidgetPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
     val native = runtime.native
     val capabilities by native.capabilities.collectAsState()
     val now = scheduleDisplayClock()
+    val state = observed.atServiceHours(now)
     var notice by remember { mutableStateOf<String?>(null) }
     val source = scheduleWidgetSnapshot(state)
     val today = scheduleSchoolDate(now)
@@ -39,14 +41,21 @@ public fun ScheduleWidgetPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
                 when {
                     state.owner == null -> item("widget-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
                     state.boundAccount == null -> item("widget-unbound") { InfoBanner(AppText.Schedule.INTRO_BODY, tone = UiTone.Neutral) }
+                    // This branch renders no runtime-message row, so it is the only place that can
+                    // explain an absent widget source; it picks the sentence by the same rule the
+                    // status model uses, so the widget page and the timetable never disagree.
                     source == null -> item("widget-unsynced") {
-                        InfoBanner(if (state.serviceClosed) AppText.Schedule.CACHE_ONLY_NO_CACHE else AppText.Schedule.NO_CACHE, tone = UiTone.Neutral)
+                        InfoBanner(if (state.serviceClosed) AppText.Schedule.CACHE_ONLY_NO_SOURCE
+                            else AppText.Schedule.NO_CACHE, tone = UiTone.Neutral)
                     }
                     else -> {
                         item("widget-synced") { ScheduleSyncStamp(source.syncedAtMillis) }
-                        if (state.needsCredentials && !state.serviceClosed) item("widget-needs-login") { InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning) }
+                        // No "closed" condition: the credential sentence names the one recovery the
+                        // user owns, and while the school shutter is down the generic message row
+                        // below drops it instead, so these two can never duplicate.
+                        if (state.needsCredentials) item("widget-needs-login") { InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning) }
                         if (state.serviceClosed) item("widget-service-closed") { InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral) }
-                        state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("widget-cached-error") { InfoBanner(message, title = AppText.Schedule.CACHE_RETAINED_HINT, tone = UiTone.Warning) } }
+                        scheduleRuntimeMessage(state)?.let { message -> item("widget-cached-error") { InfoBanner(message, title = AppText.Schedule.CACHE_RETAINED_HINT, tone = UiTone.Warning) } }
                         if (!source.complete) item("widget-partial") { InfoBanner(AppText.Schedule.PARTIAL_HINT, tone = UiTone.Warning) }
                         if (pendingCount > 0) item("widget-pending") { InfoBanner(AppText.Schedule.pendingReminders(pendingCount), tone = UiTone.Warning) }
                         if (!mappedToday) item("widget-unmapped-today") { InfoBanner(AppText.Schedule.TODAY_UNMAPPED, tone = UiTone.Warning) }

@@ -10,6 +10,7 @@ import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.ScheduleSnapshot
 import io.github.betterzslf.feature.schedule.validateSchedulePeriods
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -20,7 +21,8 @@ private data class PeriodPreviewContext(val owner: String?, val account: String?
 
 @Composable
 public fun SchedulePeriodsPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
+    val state = observed.atServiceHours(scheduleDisplayClock())
     val scope = rememberCoroutineScope()
     var editing by remember(state.owner) { mutableStateOf(false) }
     var editor by remember(state.owner) { mutableStateOf(SchedulePeriodEdit(state.periods)) }
@@ -44,8 +46,13 @@ public fun SchedulePeriodsPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
             if (state.owner == null) item("periods-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
             else if (state.boundAccount == null) item("periods-bind-first") { InfoBanner(AppText.Schedule.PERIODS_BIND_REQUIRED, tone = UiTone.Neutral) }
             if (state.storageFailure) item("periods-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
+            // Calibration is a local edit: it saves with the school door shut, and the row says so
+            // rather than leaving the page looking unusable for the night.
+            if (state.serviceClosed) item("periods-service-closed") {
+                InfoBanner(AppText.Schedule.PERIODS_OFFLINE_HINT, tone = UiTone.Neutral)
+            }
             notice?.let { message -> item("periods-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
-            state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("periods-runtime-message") { InfoBanner(message, tone = UiTone.Warning) } }
+            scheduleRuntimeMessage(state)?.let { message -> item("periods-runtime-message") { InfoBanner(message, tone = UiTone.Warning) } }
             itemsIndexed(if (editing) editor.periods else state.periods, key = { index, _ -> "period:$index" }) { index, period ->
                 SchedulePanel {
                     Text(AppText.Schedule.periodLabel(period.number))

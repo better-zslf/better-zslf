@@ -18,6 +18,7 @@ import io.github.betterzslf.Route
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
+import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.feature.settings.SettingsStore
 import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
@@ -35,7 +36,8 @@ internal fun ScheduleManagementPage(
     onOpen: (Route) -> Unit,
     onBack: () -> Unit,
 ) {
-    val state by runtime.state.collectAsState()
+    val observed by runtime.state.collectAsState()
+    val state = observed.atServiceHours(scheduleDisplayClock())
     val current by settings.settings.collectAsState()
     val scope = rememberCoroutineScope()
     var confirmUnbind by remember { mutableStateOf(false) }
@@ -62,8 +64,17 @@ internal fun ScheduleManagementPage(
                 }
             } }
             if (state.storageFailure) item("management-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
-            if (state.serviceClosed) item("management-cache-only") { InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral) }
-            state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }
+            // Management mixes server actions (sync, re-verify) with local ones (visibility,
+            // periods, reminders). The row scopes the shutdown to the former instead of covering
+            // the whole page with a warning that reads as "everything is unavailable".
+            if (state.serviceClosed) item("management-cache-only") {
+                InfoBanner(if (state.snapshot != null) AppText.Schedule.CACHE_ONLY
+                    else AppText.Schedule.CACHE_ONLY_NO_CACHE, tone = UiTone.Neutral)
+            }
+            // The shutdown scopes to the server actions below; the page's own row states it, and a
+            // runtime message that only restates it must not appear as a second warning. This page
+            // has no credential row of its own, so a rejected password still comes through here.
+            schedulePageRuntimeMessage(state, credentialsRowShown = false)
                 ?.let { message -> item("management-message") { InfoBanner(message, tone = UiTone.Warning) } }
             notice?.let { message -> item("management-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
             item("management-actions") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {

@@ -111,7 +111,8 @@ class ApplicationCompositionLifecycleTest {
         var graph: AppGraph? = null
         try {
             val owner = AppGraph(platform, composition,
-                scheduleNativeFactory = ::newUnsupportedScheduleNativeBridge)
+                scheduleNativeFactory = ::newUnsupportedScheduleNativeBridge,
+                campusNowMillis = { 0L }) // Fixed UTC+8 daytime, independent of when the suite runs.
             graph = owner
             owner.sessions.save(fixtureSession())
             runCurrent() // Complete only local schedule/bootstrap work before exercising shutdown.

@@ -316,6 +316,11 @@ private data class UnavailableCopy(val badge: String, val sub: String, val body:
 private fun unavailableCopy(reason: HomeUnavailableReason?): UnavailableCopy = when (reason) {
     HomeUnavailableReason.UNSYNCED -> UnavailableCopy(AppText.Home.BADGE_UNAVAILABLE_UNSYNCED,
         AppText.Home.UNAVAILABLE_UNSYNCED_SUB, AppText.Home.UNAVAILABLE_UNSYNCED_BODY, AppText.Home.ACTION_SYNC, false)
+    // The 06:00 reopening is the only thing the user can act on, so the action opens the timetable
+    // rather than offering a sync the school would refuse for the rest of the night.
+    HomeUnavailableReason.MAINTENANCE -> UnavailableCopy(AppText.Home.BADGE_UNAVAILABLE_MAINTENANCE,
+        AppText.Home.UNAVAILABLE_MAINTENANCE_SUB, AppText.Home.UNAVAILABLE_MAINTENANCE_BODY,
+        AppText.Home.OPEN_WEEK_TIMETABLE_ACTION, false)
     HomeUnavailableReason.PARTIAL -> UnavailableCopy(AppText.Home.BADGE_UNAVAILABLE_PARTIAL,
         AppText.Home.UNAVAILABLE_PARTIAL_SUB, AppText.Home.UNAVAILABLE_PARTIAL_BODY, AppText.Home.ACTION_SYNC, false)
     HomeUnavailableReason.CALENDAR -> UnavailableCopy(AppText.Home.BADGE_UNAVAILABLE_CALENDAR,

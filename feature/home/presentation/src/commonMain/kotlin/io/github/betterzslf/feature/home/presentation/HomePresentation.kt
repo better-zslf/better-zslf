@@ -23,6 +23,12 @@ class HomeInput(
     val selectedWeek: Int,
     val nowMillis: Long,
     val isBound: Boolean = snapshot != null,
+    /**
+     * The school's nightly closure, passed as a plain flag so this module keeps owning no runtime
+     * state machine. It only decides how an *empty* timetable is explained; a cached timetable is
+     * still real data and is always rendered.
+     */
+    val serviceClosed: Boolean = false,
 ) {
     internal val snapshot = snapshot?.copy(
         courses = SnapshotList(snapshot.courses.map { course ->
@@ -41,7 +47,16 @@ value class HomeOccurrenceId(val value: String) {
 }
 
 enum class HomeHeroMode { BEFORE, JUST_BEFORE, IN_CLASS, LONG_GAP, DONE_TODAY, FREE_TODAY, NO_PLAN, UNAVAILABLE }
-enum class HomeUnavailableReason { UNBOUND, UNSYNCED, PARTIAL, CALENDAR }
+
+/**
+ * Why the hero has nothing to show.
+ *
+ * [MAINTENANCE] is separate from [UNSYNCED] on purpose: both describe "bound, but there is no
+ * timetable to read", and the fix differs. Inside 23:00–06:00 nothing can be fetched at all, so
+ * "sync again" is advice the user cannot act on, and the generic 待同步 badge reads as a personal
+ * failure at 02:00. The closure is a property of the school, so it is reported as one.
+ */
+enum class HomeUnavailableReason { UNBOUND, UNSYNCED, PARTIAL, CALENDAR, MAINTENANCE }
 enum class HomeCourseAccent { BLUE, GREEN, ORANGE, PURPLE }
 enum class HomeAction { OPEN_TIMETABLE, BIND_SCHEDULE, OPEN_TERMS }
 
@@ -135,7 +150,10 @@ fun homeUiState(input: HomeInput): HomeUiState {
     fun unavailable(reason: HomeUnavailableReason) = view(emptyHero(HomeHeroMode.UNAVAILABLE, reason))
 
     if (!input.isBound) return unavailable(HomeUnavailableReason.UNBOUND)
-    if (snapshot == null) return unavailable(HomeUnavailableReason.UNSYNCED)
+    // Only the "nothing to read" case changes: a closure explains an absent timetable, never a
+    // present one. A cached board is real data and stays a real board.
+    if (snapshot == null) return unavailable(
+        if (input.serviceClosed) HomeUnavailableReason.MAINTENANCE else HomeUnavailableReason.UNSYNCED)
     if (!snapshot.complete || snapshot.term.id.isBlank()) return unavailable(HomeUnavailableReason.PARTIAL)
     // Ambiguous identities cannot be converted into a clickable, apparently authoritative course.
     if (snapshot.courses.any { it.id.isBlank() || it.id.length > 256 || it.id.any(Char::isISOControl) } ||

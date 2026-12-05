@@ -121,7 +121,7 @@ class RepositorySessionBindingIntegrationTest {
         }
         val http = HttpClient(engine) { install(gate) }
         val sessions = SessionStore(MemoryKeyValueStore()).apply { save(fixtureSession()) }
-        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
         try {
             val repository = assertNotNull(RunRepository(api).boundToCurrentSession())
             val pending = async { repository.punch(queryParameters("longitude1" to "110", "latitude1" to "20", "longitude2" to "110", "latitude2" to "20")) }

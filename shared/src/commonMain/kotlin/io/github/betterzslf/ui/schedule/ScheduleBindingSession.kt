@@ -76,7 +76,8 @@ internal class ScheduleBindingSession private constructor(
         return ScheduleBindingDisplay(updatingPassword, state.owner != null, state.storageFailure,
             testing || state.verifying, saving, notice,
             if (controls().canConfirm) maskedAcademicAccount(draft.account.trim()) else "",
-            safeScheduleBindingMessage(state.message))
+            if (state.serviceClosed) ScheduleBindingMessage.SERVICE_CLOSED
+            else safeScheduleBindingMessage(state.message))
     }
 
     fun accountChanged(generation: Long, value: String) {
@@ -123,7 +124,7 @@ internal class ScheduleBindingSession private constructor(
             if (!verificationCurrent(request)) return false
             draft = if (passed) draft.acceptVerification(request.generation, runtime.state.value.verifiedAccount) else draft.invalidate()
             accepted = passed && draft.verifiedRevision == draft.revision
-            notice = if (accepted) ScheduleBindingNotice.NOT_VERIFIED else ScheduleBindingNotice.VERIFY_FAILED
+            notice = if (accepted || runtime.state.value.serviceClosed) ScheduleBindingNotice.NOT_VERIFIED else ScheduleBindingNotice.VERIFY_FAILED
             return accepted
         } finally {
             if (!accepted) cancel(request.attempt)
@@ -268,5 +269,7 @@ internal fun safeScheduleBindingMessage(message: String?): ScheduleBindingMessag
     AppText.Schedule.UNBIND_FAILED -> ScheduleBindingMessage.UNBIND_FAILED
     AppText.Schedule.NATIVE_UPDATE_FAILED -> ScheduleBindingMessage.NATIVE_UPDATE_FAILED
     AppText.Schedule.PARTIAL_PARSE_RETAINED -> ScheduleBindingMessage.PARTIAL_PARSE_RETAINED
+    AppText.Schedule.CACHE_ONLY -> ScheduleBindingMessage.SERVICE_CLOSED
+    AppText.Schedule.CACHE_ONLY_NO_CACHE -> ScheduleBindingMessage.SERVICE_CLOSED
     else -> ScheduleBindingMessage.READ_FAILED
 }

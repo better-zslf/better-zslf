@@ -116,11 +116,14 @@ public fun LazyListScope.scheduleStatusItems(state: ScheduleState, onUpdateCrede
     if (state.storageFailure) item("schedule-storage-warning") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
     if (state.reauthenticating) item("schedule-reauth") { ScheduleProgress(AppText.Schedule.REAUTHENTICATING) }
     else if (state.busy && state.snapshot != null) item("schedule-syncing") { ScheduleProgress(AppText.Schedule.SYNCING) }
-    state.message?.takeIf(String::isNotBlank)?.let { message -> item("schedule-message") {
+    if (state.serviceClosed) item("schedule-service-closed") {
+        InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral)
+    }
+    state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("schedule-message") {
         InfoBanner(message, title = if (state.snapshot != null) AppText.Schedule.CACHE_RETAINED_HINT else AppText.Common.READ_FAILED,
             tone = UiTone.Warning)
     } }
-    if (state.needsCredentials) item("schedule-needs-credentials") {
+    if (state.needsCredentials && !state.serviceClosed) item("schedule-needs-credentials") {
         Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
             InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning)
             PrimaryAction(AppText.Schedule.UPDATE_CREDENTIALS, onClick = onUpdateCredentials, enabled = !state.busy)

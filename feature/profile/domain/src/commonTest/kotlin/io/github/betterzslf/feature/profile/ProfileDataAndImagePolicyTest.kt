@@ -1,5 +1,6 @@
 package io.github.betterzslf.feature.profile
 
+import io.github.betterzslf.core.text.AppText
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
@@ -78,5 +79,16 @@ class ProfileDataAndImagePolicyTest {
         assertEquals(AvatarIssue.DIMENSIONS, issue(profileJpegHeader(2049, 1)))
         assertIs<AvatarHeaderCheck.Accepted>(AvatarImagePolicy.inspect(profilePngHeader(2000, 2000)))
         assertEquals(AvatarIssue.TOO_LARGE, issue(ByteArray(AvatarImagePolicy.MAX_BYTES + 1)))
+    }
+
+    @Test
+    fun everyAvatarIssueKeepsItsOwnCopyAndMaintenanceReadsAsTheCacheOnlyNotice() {
+        // 新增枚举值不能落进 else 分支冒充别的原因，也不能把一次本地拒绝说成一次失败尝试。
+        assertEquals(AppText.Common.SCHOOL_CACHE_ONLY, avatarIssueMessage(AvatarIssue.MAINTENANCE))
+        for (issue in AvatarIssue.entries) assertTrue(avatarIssueMessage(issue).isNotBlank(), issue.name)
+        val transport = listOf(AvatarIssue.HTTP, AvatarIssue.NETWORK, AvatarIssue.TIMEOUT, AvatarIssue.REDIRECT)
+        for (issue in transport) assertNotEquals(avatarIssueMessage(issue), avatarIssueMessage(AvatarIssue.MAINTENANCE), issue.name)
+        // 之前的十一个既存原因保持逐条独立。
+        assertEquals(AvatarIssue.entries.size, AvatarIssue.entries.map(::avatarIssueMessage).toSet().size)
     }
 }

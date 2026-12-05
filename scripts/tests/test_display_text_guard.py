@@ -42,6 +42,7 @@ EXTRACTED_ROOTS = (
     "core/run-model/src/commonMain/kotlin/",
     "core/logging/src/commonMain/kotlin/",
     "core/network-session/src/commonMain/kotlin/",
+    "core/service-hours/src/commonMain/kotlin/",
     "core/storage/src/commonMain/kotlin/",
     "platform/storage/src/androidMain/kotlin/",
     "design-system/src/commonMain/kotlin/",
@@ -1639,7 +1640,7 @@ class ExtractedModuleScopeTests(unittest.TestCase):
         result = self.run_guard()
         self.assertEqual(result.errors, ())
         self.assertEqual({v["path"] for v in result.violations}, set(paths))
-        self.assertEqual(result.files_scanned, 50)
+        self.assertEqual(result.files_scanned, 51)
 
     def test_required_module_roots_fail_closed_when_absent(self):
         self.write(self.ui_path, "val label = Unit\n")

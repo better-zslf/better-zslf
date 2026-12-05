@@ -1,7 +1,10 @@
 package io.github.betterzslf.feature.schedule
 
+import io.github.betterzslf.core.servicehours.SchoolServiceHours
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.SendingRequest
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.cookies.AcceptAllCookiesStorage
 import io.ktor.client.plugins.cookies.CookiesStorage
 import io.ktor.client.plugins.cookies.HttpCookies
@@ -27,7 +30,14 @@ private const val CALENDAR_PATH = "/jsxsd/jxzl/jxzl_query"
 private const val MAX_ACADEMIC_BYTES = 2_097_152
 
 /** Fresh engine-only client: no campus auth, owner default headers, cookie storage or logging plugins are inherited. */
-internal class KtorAcademicSource(private val ownerClient: HttpClient) : AcademicSource {
+internal class KtorAcademicSource(
+    private val ownerClient: HttpClient,
+    /**
+     * Production default: the real UTC clock. Tests inject a fixed instant so the nightly closed
+     * window is exercised deterministically; nothing else reads time for policy decisions.
+     */
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : AcademicSource {
     private val lock = Mutex()
     private val closed = MutableStateFlow(false)
     private val identity = MutableStateFlow<AcademicIdentity?>(null)
@@ -36,6 +46,11 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
     private val client = HttpClient(ownerClient.engine) {
         expectSuccess = false
         followRedirects = false
+        // The last gate before the socket: every real send, including an internal retry or a
+        // re-dispatched redirect hop, is refused here while the academic service is closed overnight.
+        install(createClientPlugin("AcademicServiceHours") {
+            on(SendingRequest) { _, _ -> ensureServiceOpen() }
+        })
         install(HttpTimeout) {
             requestTimeoutMillis = 20_000
             connectTimeoutMillis = 8_000
@@ -47,6 +62,10 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
 
     override suspend fun authenticate(account: String, password: String): AcademicIdentity = lock.withLock {
         ensureOpen()
+        // Before the destructive reset below: a closed service must leave the retained identity,
+        // the cookie jar and the term catalogue exactly as they are, so the cached timetable and
+        // its published native copy keep working, and no later read mistakes this for a logout.
+        ensureServiceOpen()
         if (!Regex("^[A-Za-z0-9_.-]{1,64}$").matches(account) || password.isEmpty() || password.length > 512 || password.any { it == '\u0000' })
             throw AcademicAuthenticationException()
         identity.value = null
@@ -80,6 +99,7 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
             append("xnxq01id", canonical.id); append("zc", "0"); append("demo", ""); append("sfFD", "1"); append("cj0701id", "")
         })
         val calendar = try {
+            ensureServiceOpen()
             val calendarHtml = readPage(HttpMethod.Post, CALENDAR_PATH, parametersOf("xnxq01id", canonical.id))
             // Never attach a current-semester calendar to a historical schedule without term proof.
             val calendarTerms = runCatching { parseAcademicTerms(calendarHtml) }.getOrNull()
@@ -93,10 +113,11 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
         }
         // Session expiry and cancellation deliberately escape the calendar-only downgrade.
         ensureOpen()
-        parseAcademicSchedule(html, canonical, calendar, Clock.System.now().toEpochMilliseconds())
+        parseAcademicSchedule(html, canonical, calendar, nowMillis())
     }
 
     private suspend fun readTerms(): List<ScheduleTerm> {
+        ensureServiceOpen()
         val result = parseAcademicTerms(readPage(HttpMethod.Get, SCHEDULE_PATH))
         ensureOpen()
         catalog = result
@@ -120,13 +141,26 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
 
     private fun ensureOpen() { if (closed.value) throw CancellationException("Academic source closed") }
 
+    /**
+     * The nightly closed window, checked immediately before each send and again before a typed
+     * read is interpreted. It never mutates retained state: no identity, catalogue or cookie is
+     * dropped, because nothing about the account changed.
+     */
+    private fun ensureServiceOpen() {
+        if (SchoolServiceHours.isCacheOnly(nowMillis())) throw AcademicMaintenanceException()
+    }
+
     private suspend fun exchange(initialMethod: HttpMethod, path: String, form: Parameters? = null, authenticating: Boolean = false): String {
         var url = Url(ACADEMIC_ORIGIN + path)
         var method = initialMethod
         val visited = mutableSetOf<String>()
+        ensureServiceOpen()
         try {
             for (hop in 0..3) {
                 ensureOpen()
+                // Every hop is its own send, so the window is re-tested per hop: a redirect that
+                // crosses 23:00 must not reach the follow-up request either.
+                ensureServiceOpen()
                 if (!academicUrlAllowed(url) || !visited.add(url.toString())) throw AcademicProtocolException()
                 val currentMethod = method
                 val response = client.prepareRequest(url) {
@@ -175,6 +209,7 @@ internal class KtorAcademicSource(private val ownerClient: HttpClient) : Academi
             }
             throw AcademicProtocolException()
         } catch (cancelled: CancellationException) { throw cancelled }
+        catch (known: AcademicMaintenanceException) { throw known }
         catch (known: AcademicAuthenticationException) { throw known }
         catch (known: AcademicSessionExpiredException) { throw known }
         catch (known: AcademicProtocolException) { throw known }

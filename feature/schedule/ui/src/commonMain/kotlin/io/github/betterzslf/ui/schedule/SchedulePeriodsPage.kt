@@ -45,7 +45,7 @@ public fun SchedulePeriodsPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
             else if (state.boundAccount == null) item("periods-bind-first") { InfoBanner(AppText.Schedule.PERIODS_BIND_REQUIRED, tone = UiTone.Neutral) }
             if (state.storageFailure) item("periods-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
             notice?.let { message -> item("periods-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
-            state.message?.takeIf(String::isNotBlank)?.let { message -> item("periods-runtime-message") { InfoBanner(message, tone = UiTone.Warning) } }
+            state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("periods-runtime-message") { InfoBanner(message, tone = UiTone.Warning) } }
             itemsIndexed(if (editing) editor.periods else state.periods, key = { index, _ -> "period:$index" }) { index, period ->
                 SchedulePanel {
                     Text(AppText.Schedule.periodLabel(period.number))

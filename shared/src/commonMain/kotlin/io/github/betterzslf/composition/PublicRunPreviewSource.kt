@@ -5,6 +5,7 @@ import io.github.betterzslf.core.storage.SessionStore
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.run.api.*
 import io.github.betterzslf.feature.runui.ApiRunReadSource
+import io.github.betterzslf.feature.runui.RunReadIssue
 import io.github.betterzslf.feature.runui.RunReadOutcome
 import io.github.betterzslf.feature.runui.RunTaskSelection
 import io.github.betterzslf.feature.runui.withQueryContext
@@ -43,9 +44,11 @@ internal class PublicRunPreviewSource(
         return try {
             when (val response = source.detail(selection.taskId, owner, selection.scheduleId)) {
                 // The feature returns finite issues, never an arbitrary backend message.
-                is RunReadOutcome.Failure -> if (!lease.isCurrent()) {
-                    RunPreviewRead.Failed(AppText.Auth.REQUEST_ACCOUNT_OWNERSHIP_MISMATCH)
-                } else RunPreviewRead.Failed(AppText.Run.READ_FAILURE_MANUAL_REFRESH_NO_WRITE_RETRY_HINT)
+                is RunReadOutcome.Failure -> RunPreviewRead.Failed(when {
+                    !lease.isCurrent() -> AppText.Auth.REQUEST_ACCOUNT_OWNERSHIP_MISMATCH
+                    response.issue == RunReadIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
+                    else -> AppText.Run.READ_FAILURE_MANUAL_REFRESH_NO_WRITE_RETRY_HINT
+                })
                 is RunReadOutcome.Success -> {
                     if (!lease.isCurrent()) return RunPreviewRead.Failed(AppText.Auth.REQUEST_ACCOUNT_OWNERSHIP_MISMATCH)
                     val decoded = response.data.value

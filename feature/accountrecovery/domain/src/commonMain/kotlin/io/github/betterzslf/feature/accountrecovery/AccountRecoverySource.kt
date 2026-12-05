@@ -1,7 +1,7 @@
 package io.github.betterzslf.feature.accountrecovery
 
 /** Fixed classifications only. No server text, request diagnostics, credentials or retry command. */
-enum class RecoveryIssue { AUTHENTICATION, BUSINESS, VALIDATION, TIMEOUT, NETWORK, HTTP, DECODE, STORAGE }
+enum class RecoveryIssue { AUTHENTICATION, BUSINESS, VALIDATION, TIMEOUT, NETWORK, HTTP, DECODE, STORAGE, MAINTENANCE }
 enum class RecoveryLogout { CLEARED, CLEAR_FAILED, NEW_SESSION_PRESERVED }
 enum class RecoveryValidationIssue { PHONE_FORMAT, SMS_CODE_REQUIRED, PASSWORD_POLICY, PASSWORD_MISMATCH }
 

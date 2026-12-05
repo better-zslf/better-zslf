@@ -173,6 +173,7 @@ jobs:
             :core:run-model:iosSimulatorArm64Test \
             :core:logging:iosSimulatorArm64Test \
             :core:network-session:iosSimulatorArm64Test \
+            :core:service-hours:iosSimulatorArm64Test \
             :core:storage:iosSimulatorArm64Test \
             :platform:storage:iosSimulatorArm64Test \
             :design-system:iosSimulatorArm64Test \

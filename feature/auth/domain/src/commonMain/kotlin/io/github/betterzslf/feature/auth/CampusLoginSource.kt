@@ -9,6 +9,9 @@ enum class CampusLoginIssue {
     /** Local admission or parameter validation refused the attempt before any request. */
     VALIDATION,
 
+    /** The nightly service window stopped this login before dispatch. */
+    MAINTENANCE,
+
     /** The anonymous login itself received an authentication refusal (HTTP or envelope 401). */
     AUTHENTICATION,
 

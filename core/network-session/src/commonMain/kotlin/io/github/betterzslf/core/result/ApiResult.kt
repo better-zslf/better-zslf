@@ -11,6 +11,8 @@ sealed interface ApiError {
     data class Http(val status: Int, override val message: String = AppText.Common.httpStatusMessage((status))) : ApiError
     data class Network(override val message: String = AppText.Common.NETWORK_CONNECTION_FAILED_CHECK_AND_RETRY) : ApiError
     data class Timeout(override val message: String = AppText.Common.REQUEST_TIMEOUT_TRY_AGAIN_LATER) : ApiError
+    /** Known local refusal; the request did not reach the server. */
+    data object Maintenance : ApiError { override val message: String = AppText.Common.SCHOOL_CACHE_ONLY }
     data class Decode(override val message: String = AppText.Common.INVALID_SERVICE_RESPONSE_FORMAT) : ApiError
     data class Validation(val fields: List<String>, override val message: String = AppText.Common.CHECK_REQUIRED_PARAMETERS) : ApiError
     data class Storage(override val message: String = AppText.Auth.LOCAL_SESSION_STORAGE_FAILED) : ApiError

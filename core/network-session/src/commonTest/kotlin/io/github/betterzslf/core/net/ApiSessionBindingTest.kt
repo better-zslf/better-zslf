@@ -153,7 +153,7 @@ class ApiSessionBindingTest {
         }
         val http = HttpClient(engine) { install(gate) }
         val sessions = SessionStore(MemoryKeyValueStore()).apply { save(fixtureSession()) }
-        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
         try {
             val binding = assertNotNull(api.captureSessionBinding())
             val pending = async { api.execute(ApiEndpoint.RUN_DETAIL,
@@ -238,7 +238,7 @@ class ApiSessionBindingTest {
             val http = HttpClient(MockEngine {
                 if (envelope) respond("""{"code":401}""") else respond("", HttpStatusCode.Unauthorized)
             })
-            val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+            val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
             try {
                 val binding = assertNotNull(api.captureSessionBinding())
                 val epoch = sessions.revision.value
@@ -268,7 +268,7 @@ class ApiSessionBindingTest {
             val http = HttpClient(MockEngine {
                 if (envelope) respond("""{"code":401}""") else respond("", HttpStatusCode.Unauthorized)
             })
-            val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+            val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
             try {
                 val binding = assertNotNull(api.captureSessionBinding())
                 val epoch = sessions.revision.value

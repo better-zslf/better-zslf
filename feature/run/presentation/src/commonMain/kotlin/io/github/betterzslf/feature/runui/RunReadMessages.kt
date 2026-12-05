@@ -12,4 +12,5 @@ fun runReadFailureText(issue: RunReadIssue): String = when (issue) {
     RunReadIssue.MALFORMED -> AppText.Common.INVALID_SERVICE_RESPONSE_FORMAT
     RunReadIssue.HTTP -> AppText.Common.OPERATION_UNSUCCESSFUL_TRY_AGAIN_LATER
     RunReadIssue.STORAGE -> AppText.Common.LOCAL_DATA_SAVE_FAILED
+    RunReadIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
 }

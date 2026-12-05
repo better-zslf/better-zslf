@@ -26,7 +26,7 @@ internal class ApiTestFixture(engine: MockEngine, authenticated: Boolean = true)
         appBaseUrl = "https://app.fixture.invalid/app",
         runBaseUrl = "https://run.fixture.invalid",
         filesBaseUrl = "https://files.fixture.invalid/userfiles/",
-    ))
+    ), nowMillis = { 0L })
     val repositories = AppRepositories(api, sessions)
     fun close() { api.close(); http.close() }
 }

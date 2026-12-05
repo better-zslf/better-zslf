@@ -8,6 +8,7 @@ kotlin {
             api(project(":core:storage"))
             api(libs.coroutines.core)
             implementation(project(":core:text"))
+            implementation(project(":core:service-hours"))
             implementation(libs.serialization.json)
             implementation(libs.kotlinx.datetime)
         }

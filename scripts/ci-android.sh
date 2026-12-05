@@ -13,6 +13,7 @@ bash ./gradlew --no-daemon --stacktrace \
   :core:run-model:jvmTest \
   :core:logging:jvmTest \
   :core:network-session:jvmTest \
+  :core:service-hours:jvmTest \
   :core:storage:jvmTest \
   :core:storage:testAndroidHostTest \
   :platform:storage:jvmTest \

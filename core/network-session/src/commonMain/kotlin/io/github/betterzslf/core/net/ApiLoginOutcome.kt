@@ -8,6 +8,9 @@ enum class ApiLoginIssue {
     /** Local admission or parameter validation refused the attempt before any request. */
     VALIDATION,
 
+    /** The nightly service window refused dispatch locally, without testing the credentials. */
+    MAINTENANCE,
+
     /** The anonymous login itself received an authentication refusal (HTTP or envelope 401). */
     AUTHENTICATION,
 

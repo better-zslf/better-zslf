@@ -54,6 +54,7 @@ internal fun ApiLoginOutcome.toCampusLoginOutcome(): CampusLoginOutcome = when (
 
 internal fun ApiLoginIssue.toCampusLoginIssue(): CampusLoginIssue = when (this) {
     ApiLoginIssue.VALIDATION -> CampusLoginIssue.VALIDATION
+    ApiLoginIssue.MAINTENANCE -> CampusLoginIssue.MAINTENANCE
     ApiLoginIssue.AUTHENTICATION -> CampusLoginIssue.AUTHENTICATION
     ApiLoginIssue.BUSINESS -> CampusLoginIssue.BUSINESS
     ApiLoginIssue.SESSION_CHANGED -> CampusLoginIssue.SESSION_CHANGED

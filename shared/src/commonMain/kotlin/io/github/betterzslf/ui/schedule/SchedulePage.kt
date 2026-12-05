@@ -138,7 +138,11 @@ fun ScheduleRootPage(graph: AppGraph, onOpen: (Route) -> Unit) {
                         }
                         ScheduleBody.FIRST_SYNC -> if (!state.reauthenticating) item("schedule-first-sync") { ScheduleProgress(AppText.Schedule.FIRST_SYNC) }
                         ScheduleBody.NO_CACHE -> {
-                            item("schedule-no-cache") { InfoBanner(AppText.Schedule.NO_CACHE, tone = UiTone.Neutral) }
+                            // After 23:00 the honest advice is "come back after 06:00", not
+                            // "connect to the network": the binding is intact, the door is shut.
+                            item("schedule-no-cache") { InfoBanner(
+                                if (state.serviceClosed) AppText.Schedule.CACHE_ONLY_NO_CACHE else AppText.Schedule.NO_CACHE,
+                                tone = UiTone.Neutral) }
                             item("schedule-no-cache-refresh") { PrimaryAction(AppText.Common.REFRESH, enabled = !state.busy,
                                 onClick = refresh) }
                         }

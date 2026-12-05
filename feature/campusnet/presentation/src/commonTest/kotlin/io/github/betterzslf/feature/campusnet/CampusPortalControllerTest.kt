@@ -38,6 +38,22 @@ private fun answeredRedirect(url: String) = PortalProbeResult.Answered(url, redi
 private fun answeredDirect(url: String) = PortalProbeResult.Answered(url, redirected = false)
 
 class CampusPortalControllerTest {
+    @Test fun maintenanceRefreshRetainsTheLastStatusAndCannotStartDialIn() = runTest {
+        val source = FakePortalSource(info = online())
+        val probe = FakeProbe(answeredDirect(PORTAL))
+        val controller = CampusPortalController(source, probe, clock(555))
+        assertTrue(controller.refresh())
+        source.info = CampusOutcome.Failure(CampusIssue.MAINTENANCE)
+        assertFalse(controller.refresh())
+        assertEquals(CampusPortalPhase.Online, controller.state.value.phase)
+        assertEquals(555L, controller.state.value.connectedAtMillis)
+        assertEquals(io.github.betterzslf.core.text.AppText.Common.SCHOOL_CACHE_ONLY, controller.state.value.detail)
+        source.redirect = CampusOutcome.Failure(CampusIssue.MAINTENANCE)
+        assertFalse(controller.connect())
+        assertEquals(0, probe.probes)
+        assertEquals(0, source.dials)
+    }
+
     @Test fun openingThePageOnlyReadsStatusAndNeverAuthenticates() = runTest {
         val source = FakePortalSource(info = offline())
         val probe = FakeProbe(answeredRedirect("$PORTAL/a/wifi?wlanuserip=1"))

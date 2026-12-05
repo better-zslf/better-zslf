@@ -331,6 +331,7 @@ object AppText {
     }
 
     object Common {
+        const val SCHOOL_CACHE_ONLY: String = "掌上莲峰每日 23:00–06:00（UTC+8）暂停服务，仅可查看已有缓存。"
         const val PULL_TO_REFRESH: String = "下拉刷新"
         const val RELEASE_TO_REFRESH: String = "松开刷新"
         const val REFRESHING: String = "正在刷新…"
@@ -594,6 +595,8 @@ object AppText {
         const val STORAGE_FAILURE = "本机教务存储暂不可读，不会自动清除或覆盖原有数据。"
         const val FIRST_SYNC = "正在首次同步课表…"
         const val NO_CACHE = "尚无可用课表，请连接网络后刷新。"
+        const val CACHE_ONLY = "教务系统每日 23:00–06:00（UTC+8）暂停服务，仅可查看已有课表缓存。"
+        const val CACHE_ONLY_NO_CACHE = "当前学期没有课表缓存，请在 06:00（UTC+8）后同步。"
         const val TERM_EMPTY = "本学期没有返回课程，可刷新或核对教务账号。"
         const val WEEK_EMPTY = "本周没有排课，可切换周次查看。"
         const val DAY_EMPTY = "这一天没有排课。"

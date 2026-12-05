@@ -309,8 +309,8 @@ class ApiLoginTest {
 private class TwoClientLoginFixture(engine: MockEngine, val storage: KeyValueStore = MemoryKeyValueStore()) {
     val sessions = SessionStore(storage)
     private val http = HttpClient(engine)
-    val first = ApiClient(http, sessions, loginTestApiConfig())
-    val second = ApiClient(http, sessions, loginTestApiConfig())
+    val first = ApiClient(http, sessions, loginTestApiConfig(), nowMillis = { 0L })
+    val second = ApiClient(http, sessions, loginTestApiConfig(), nowMillis = { 0L })
     fun close() { first.close(); second.close(); http.close() }
 }
 

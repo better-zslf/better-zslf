@@ -73,4 +73,5 @@ internal fun campusFailure(issue: CampusIssue): String = when (issue) {
     CampusIssue.MALFORMED -> AppText.CampusNetwork.SERVICE_RESPONSE_CONTENT_UNCONFIRMED
     CampusIssue.HTTP -> AppText.CampusNetwork.SERVICE_TEMPORARILY_FAILED_RESULT_UNCONFIRMED
     CampusIssue.STORAGE -> AppText.CampusNetwork.LOCAL_STATE_INVALID_RESULT_UNCONFIRMED
+    CampusIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
 }

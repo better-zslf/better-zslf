@@ -234,6 +234,19 @@ class ScheduleBindingSessionTest {
         page.close(); runtime.close()
     }
 
+    /**
+     * The nightly closed window has to survive the finite allow-list, otherwise the banner would
+     * degrade to the generic "read failed" text and read like a credential problem.
+     */
+    @Test fun theClosedWindowCopiesMapToTheServiceClosedMessageAndNothingElseDoes() = runTest {
+        assertEquals(ScheduleBindingMessage.SERVICE_CLOSED, safeScheduleBindingMessage(AppText.Schedule.CACHE_ONLY))
+        assertEquals(ScheduleBindingMessage.SERVICE_CLOSED, safeScheduleBindingMessage(AppText.Schedule.CACHE_ONLY_NO_CACHE))
+        // The credential message must stay its own, distinct entry.
+        assertEquals(ScheduleBindingMessage.CREDENTIALS_REQUIRED, safeScheduleBindingMessage(AppText.Schedule.CREDENTIALS_REQUIRED))
+        assertNotEquals(ScheduleBindingMessage.SERVICE_CLOSED, safeScheduleBindingMessage(AppText.Schedule.CREDENTIALS_REQUIRED))
+        assertEquals(ScheduleBindingMessage.READ_FAILED, safeScheduleBindingMessage("secret arbitrary upstream"))
+    }
+
     @Test fun cancelledPageJobDoesNotPublishVerificationOrConsumeItsConfirmationContinuation() = runTest {
         val backend = Backend(); val gate = CompletableDeferred<Unit>()
         backend.authenticationGates += gate

@@ -38,7 +38,7 @@ private class RunTransportFixture(engine: MockEngine) {
         appBaseUrl = "https://app.fixture.invalid/app",
         runBaseUrl = "https://run.fixture.invalid",
         filesBaseUrl = "https://files.fixture.invalid/userfiles/",
-    ))
+    ), nowMillis = { 0L })
     val run = RunRepository(api)
     fun close() { api.close(); http.close() }
 }

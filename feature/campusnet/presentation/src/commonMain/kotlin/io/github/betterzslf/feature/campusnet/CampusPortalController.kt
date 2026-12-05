@@ -38,7 +38,9 @@ class CampusPortalController(
             if (!current()) return false
             return when (response) {
                 is CampusOutcome.Failure -> {
-                    mutable.value = mutable.value.copy(phase = CampusPortalPhase.Failed, detail = campusFailure(response.issue))
+                    if (response.issue == CampusIssue.MAINTENANCE && mutable.value.phase in setOf(CampusPortalPhase.Online, CampusPortalPhase.Offline)) {
+                        mutable.value = mutable.value.copy(detail = campusFailure(response.issue))
+                    } else fail(campusFailure(response.issue))
                     false
                 }
                 is CampusOutcome.Success -> applyStatus(response.data)

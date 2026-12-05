@@ -7,6 +7,8 @@ enum class ScheduleBindingNotice { NOT_VERIFIED, INPUT_CHANGED, VERIFY_FAILED, S
 enum class ScheduleBindingMessage {
     STORAGE_FAILURE, VERIFY_FAILED, CREDENTIALS_REQUIRED, CACHE_RETAINED, NO_CACHE,
     PERIODS_INVALID, UNBIND_FAILED, NATIVE_UPDATE_FAILED, PARTIAL_PARSE_RETAINED, READ_FAILED,
+    /** The nightly closed window: nothing was sent and no credential was rejected. */
+    SERVICE_CLOSED,
 }
 
 data class ScheduleBindingDisplay(
@@ -40,5 +42,6 @@ internal fun ScheduleBindingMessage.text(): String = when (this) {
     ScheduleBindingMessage.UNBIND_FAILED -> AppText.Schedule.UNBIND_FAILED
     ScheduleBindingMessage.NATIVE_UPDATE_FAILED -> AppText.Schedule.NATIVE_UPDATE_FAILED
     ScheduleBindingMessage.PARTIAL_PARSE_RETAINED -> AppText.Schedule.PARTIAL_PARSE_RETAINED
+    ScheduleBindingMessage.SERVICE_CLOSED -> AppText.Schedule.CACHE_ONLY
     ScheduleBindingMessage.READ_FAILED -> AppText.Common.READ_FAILED
 }

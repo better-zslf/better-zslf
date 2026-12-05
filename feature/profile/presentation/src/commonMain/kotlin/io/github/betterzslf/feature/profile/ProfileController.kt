@@ -7,11 +7,16 @@ import io.github.betterzslf.core.result.ApiResult
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-enum class ProfileReadIssue { AUTHENTICATION, MALFORMED, FAILED }
+/**
+ * [MAINTENANCE] means the school window is cache-only: fields/statistics/photo metadata were not
+ * read from the server this time. Anything already on screen stays, and nothing is retried.
+ */
+enum class ProfileReadIssue { AUTHENTICATION, MALFORMED, FAILED, MAINTENANCE }
 fun profileReadMessage(issue: ProfileReadIssue): String = when (issue) {
     ProfileReadIssue.AUTHENTICATION -> AppText.Profile.SESSION_CHANGED_RELOGIN_BEFORE_PROFILE_READ
     ProfileReadIssue.MALFORMED -> AppText.Profile.INVALID_RETURNED_PROFILE_FORMAT
     ProfileReadIssue.FAILED -> AppText.Profile.PROFILE_READ_INCOMPLETE_REFRESH_TO_RETRY
+    ProfileReadIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
 }
 sealed interface ProfileAvatarState {
     data object Unrequested : ProfileAvatarState
@@ -43,6 +48,13 @@ class ProfileController(
     private var generation = 0L
     private var refreshJob: Job? = null
     private var closed = false
+    /**
+     * Values already owned when one refresh started, held only for the duration of that refresh so
+     * a cache-only refusal can put them back instead of blanking a readable profile. Nothing here
+     * is persisted or re-read; the bytes are zeroed whenever this set is abandoned.
+     */
+    private var retained: Retained? = null
+    private class Retained(val fields: ProfileFields?, val statistics: ProfileStatistics?, val avatar: ProfileAvatarState)
     private val observer = scope.launch(start = CoroutineStart.UNDISPATCHED) { sessions.collect { synchronizeSession() } }
     private val revisionObserver = sessionRevision?.let { revisions ->
         scope.launch(start = CoroutineStart.UNDISPATCHED) { revisions.collect { synchronizeSession() } }
@@ -60,7 +72,7 @@ class ProfileController(
         val session = sessions.value
         val revision = currentRevision()
         if (owner?.matches(session, revision) == true || owner == null && ProfileOwner.from(session, revision) == null) return
-        ++generation; refreshJob?.cancel(); refreshJob = null; clearImage()
+        ++generation; refreshJob?.cancel(); refreshJob = null; clearImage(); releaseRetained()
         owner = ProfileOwner.from(session, revision)
         mutable.value = ProfileUiState(hasSession = owner != null)
     }
@@ -75,27 +87,42 @@ class ProfileController(
             mutable.value = ProfileUiState(hasSession = true, fieldsIssue = ProfileReadIssue.AUTHENTICATION); return
         }
         val ticket = ++generation
-        clearImage()
+        releaseRetained()
+        // Snapshot what this epoch already owns, before the reset below discards it.
+        val carry = Retained(mutable.value.fields, mutable.value.statistics, mutable.value.avatar)
+        retained = carry
         mutable.value = ProfileUiState(hasSession = true, loading = true, avatar = ProfileAvatarState.Loading)
         refreshJob = scope.launch {
             try {
                 if (!current(ticket, operationOwner, bound)) return@launch
                 val fields = bound.readFields()
                 if (!current(ticket, operationOwner, bound)) return@launch
-                mutable.value = when (fields) {
-                    is ApiResult.Success -> mutable.value.copy(fields = fields.data)
-                    is ApiResult.Failure -> mutable.value.copy(fieldsIssue = fields.error.profileIssue())
+                when (fields) {
+                    is ApiResult.Success -> mutable.value = mutable.value.copy(fields = fields.data)
+                    is ApiResult.Failure -> if (fields.error is ApiError.Maintenance) {
+                        // Cache-only window: no read can succeed, so the carried values stay and the
+                        // remaining endpoints are never requested.
+                        mutable.value = mutable.value.restored(carry, fields = true, statistics = true, avatar = true)
+                        return@launch
+                    } else mutable.value = mutable.value.copy(fieldsIssue = fields.error.profileIssue())
                 }
                 val stats = bound.readStatistics()
                 if (!current(ticket, operationOwner, bound)) return@launch
-                mutable.value = when (stats) {
-                    is ApiResult.Success -> mutable.value.copy(statistics = stats.data)
-                    is ApiResult.Failure -> mutable.value.copy(statisticsIssue = stats.error.profileIssue())
+                when (stats) {
+                    is ApiResult.Success -> mutable.value = mutable.value.copy(statistics = stats.data)
+                    is ApiResult.Failure -> if (stats.error is ApiError.Maintenance) {
+                        mutable.value = mutable.value.restored(carry, statistics = true, avatar = true)
+                        return@launch
+                    } else mutable.value = mutable.value.copy(statisticsIssue = stats.error.profileIssue())
                 }
                 val photo = bound.readPhotoMetadata()
                 if (!current(ticket, operationOwner, bound)) return@launch
                 when (photo) {
-                    is ApiResult.Failure -> mutable.value = mutable.value.copy(photoIssue = photo.error.profileIssue(), avatar = ProfileAvatarState.Unrequested)
+                    is ApiResult.Failure -> mutable.value = if (photo.error is ApiError.Maintenance) {
+                        // Fields may be fresh here; the shown avatar bytes are not, so keep them and
+                        // say why nothing new arrived instead of blanking a working picture.
+                        mutable.value.restored(carry, avatar = true)
+                    } else mutable.value.copy(photoIssue = photo.error.profileIssue(), avatar = ProfileAvatarState.Unrequested)
                     is ApiResult.Success -> when (val metadata = photo.data) {
                         ProfilePhotoMetadata.Empty -> mutable.value = mutable.value.copy(avatar = ProfileAvatarState.Empty)
                         ProfilePhotoMetadata.Missing -> mutable.value = mutable.value.copy(avatar = ProfileAvatarState.Missing)
@@ -107,10 +134,14 @@ class ProfileController(
                                 if (result is AvatarLoadResult.Image) result.image.clear()
                                 return@launch
                             }
-                            mutable.value = mutable.value.copy(avatar = when (result) {
-                                is AvatarLoadResult.Image -> ProfileAvatarState.BytesReady(result.image)
-                                is AvatarLoadResult.Failed -> ProfileAvatarState.Failed(result.issue)
-                            })
+                            mutable.value = when (result) {
+                                is AvatarLoadResult.Image -> mutable.value.copy(avatar = ProfileAvatarState.BytesReady(result.image))
+                                // A cache-only refusal keeps the picture that already rendered and explains
+                                // why no new one arrived; with nothing shown it must not claim a failure.
+                                is AvatarLoadResult.Failed ->
+                                    if (result.issue == AvatarIssue.MAINTENANCE) mutable.value.restored(carry, avatar = true)
+                                    else mutable.value.copy(avatar = ProfileAvatarState.Failed(result.issue))
+                            }
                         }
                     }
                 }
@@ -121,6 +152,7 @@ class ProfileController(
                 if (!closed && ticket == generation) {
                     if (!operationOwner.matches(sessions.value, currentRevision())) synchronizeSession()
                     else mutable.value = mutable.value.copy(loading = false)
+                    releaseRetained()
                     refreshJob = null
                 }
             }
@@ -131,7 +163,7 @@ class ProfileController(
         if (closed) return
         synchronizeSession()
         if (!mutable.value.loading) return
-        ++generation; refreshJob?.cancel(); refreshJob = null; clearImage()
+        ++generation; refreshJob?.cancel(); refreshJob = null; clearImage(); releaseRetained()
         mutable.value = ProfileUiState(hasSession = owner?.matches(sessions.value, currentRevision()) == true, cancelled = true)
     }
     fun avatarDecodeFailed(expected: AvatarBytes) {
@@ -143,14 +175,39 @@ class ProfileController(
     private fun current(ticket: Long, operationOwner: ProfileOwner, bound: BoundProfileSource): Boolean =
         !closed && ticket == generation && operationOwner.matches(sessions.value, currentRevision()) && bound.isBoundToCurrentSession
     private fun clearImage() { (mutable.value.avatar as? ProfileAvatarState.BytesReady)?.image?.clear() }
+
+    /**
+     * Reinstates the owned values a cache-only refusal would otherwise have blanked. Only the
+     * requested groups are restored, so a mid-flight refusal keeps work that already succeeded.
+     * Avatar bytes are restored by identity, never reloaded or re-encoded.
+     */
+    private fun ProfileUiState.restored(carry: Retained, fields: Boolean = false, statistics: Boolean = false, avatar: Boolean = false): ProfileUiState =
+        copy(
+            fields = if (fields) carry.fields ?: this.fields else this.fields,
+            statistics = if (statistics) carry.statistics ?: this.statistics else this.statistics,
+            fieldsIssue = if (fields) ProfileReadIssue.MAINTENANCE else this.fieldsIssue,
+            statisticsIssue = if (statistics) ProfileReadIssue.MAINTENANCE else this.statisticsIssue,
+            photoIssue = if (avatar) ProfileReadIssue.MAINTENANCE else this.photoIssue,
+            avatar = if (avatar) carry.avatar else this.avatar,
+        )
+
+    /** Drops a retention set, zeroing bytes it still owns and no longer displays. */
+    private fun releaseRetained() {
+        val previous = retained ?: return
+        retained = null
+        val shown = (mutable.value.avatar as? ProfileAvatarState.BytesReady)?.image
+        ((previous.avatar as? ProfileAvatarState.BytesReady)?.image)?.takeIf { it !== shown }?.clear()
+    }
+
     fun close() {
         if (closed) return
-        closed = true; ++generation; refreshJob?.cancel(); refreshJob = null; observer.cancel(); revisionObserver?.cancel(); clearImage()
+        closed = true; ++generation; refreshJob?.cancel(); refreshJob = null; observer.cancel(); revisionObserver?.cancel(); clearImage(); releaseRetained()
         owner = null; mutable.value = ProfileUiState()
     }
     private fun ApiError.profileIssue(): ProfileReadIssue = when (this) {
         is ApiError.Authentication -> ProfileReadIssue.AUTHENTICATION
         is ApiError.Decode -> ProfileReadIssue.MALFORMED
+        ApiError.Maintenance -> ProfileReadIssue.MAINTENANCE
         else -> ProfileReadIssue.FAILED
     }
 }

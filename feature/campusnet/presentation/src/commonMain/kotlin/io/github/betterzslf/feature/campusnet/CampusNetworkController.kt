@@ -208,8 +208,10 @@ class CampusNetworkController(private val source: CampusNetworkSource?) {
             if (!current()) return false
             when (response) {
                 is CampusOutcome.Failure -> {
-                    val phase = if (response.issue == CampusIssue.BUSINESS || response.issue == CampusIssue.VALIDATION)
-                        CampusPasswordPhase.FAILED else CampusPasswordPhase.UNCERTAIN
+                    val phase = when (response.issue) {
+                        CampusIssue.BUSINESS, CampusIssue.VALIDATION, CampusIssue.MAINTENANCE -> CampusPasswordPhase.FAILED
+                        else -> CampusPasswordPhase.UNCERTAIN
+                    }
                     mutable.value = mutable.value.copy(phase = phase, formMessage = campusFailure(response.issue) +
                         if (phase == CampusPasswordPhase.UNCERTAIN) AppText.CampusNetwork.POSSIBLY_ACCEPTED_MANUAL_REVIEW_NO_RESUBMIT_SUFFIX
                         else AppText.CampusNetwork.ATTEMPT_STOPPED_NO_AUTO_RESUBMIT_SUFFIX)

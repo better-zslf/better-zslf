@@ -3,7 +3,12 @@ package io.github.betterzslf.feature.profile
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.net.ApiConfig
 
-enum class AvatarIssue { UNSUPPORTED_PATH, UNSUPPORTED_FORMAT, MALFORMED_IMAGE, DIMENSIONS, TOO_LARGE, HTTP, REDIRECT, NETWORK, TIMEOUT, DECODE, CLOSED }
+/**
+ * [MAINTENANCE] is a local refusal: the school backends are cache-only (23:00-06:00 UTC+8), so the
+ * byte request never reaches the server. It is distinct from HTTP/NETWORK so the copy never claims
+ * a failed attempt that did not happen.
+ */
+enum class AvatarIssue { UNSUPPORTED_PATH, UNSUPPORTED_FORMAT, MALFORMED_IMAGE, DIMENSIONS, TOO_LARGE, HTTP, REDIRECT, NETWORK, TIMEOUT, DECODE, CLOSED, MAINTENANCE }
 fun avatarIssueMessage(issue: AvatarIssue): String = when (issue) {
     AvatarIssue.UNSUPPORTED_PATH -> AppText.Profile.AVATAR_PATH_FORMAT_UNSUPPORTED
     AvatarIssue.UNSUPPORTED_FORMAT -> AppText.Profile.AVATAR_FORMAT_REQUIRES_PNG_OR_JPEG
@@ -16,6 +21,7 @@ fun avatarIssueMessage(issue: AvatarIssue): String = when (issue) {
     AvatarIssue.TIMEOUT -> AppText.Profile.AVATAR_READ_TIMEOUT_REFRESH_TO_RETRY
     AvatarIssue.DECODE -> AppText.Profile.AVATAR_DECODE_FAILED_REFRESH_TO_RETRY
     AvatarIssue.CLOSED -> AppText.Profile.AVATAR_READING_CLOSED
+    AvatarIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
 }
 enum class AvatarFormat { PNG, JPEG }
 public data class AvatarHeader(val width: Int, val height: Int, val format: AvatarFormat)

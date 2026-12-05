@@ -34,7 +34,7 @@ private class ProfileApiFixture(engine: MockEngine, authenticated: Boolean = tru
         appBaseUrl = "https://app.fixture.invalid/app",
         runBaseUrl = "https://run.fixture.invalid",
         filesBaseUrl = "https://files.fixture.invalid/userfiles/",
-    ))
+    ), nowMillis = { 0L })
     val profile = ProfileRepository(api)
     fun close() { api.close(); http.close() }
 }

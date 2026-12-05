@@ -2,6 +2,7 @@
 
 package io.github.betterzslf.feature.schedule.runtime
 
+import io.github.betterzslf.core.servicehours.SchoolServiceHours
 import io.github.betterzslf.core.storage.KeyValueStore
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
@@ -44,10 +45,12 @@ class ScheduleRuntime(
     private var source: AcademicSource? = null
     private var sourceAuthenticated = false
     private var pending: Verification? = null
-    private var verificationRequest: Deferred<AcademicIdentity>? = null
+    private var verificationRequest: Deferred<Result<AcademicIdentity>>? = null
     private val syncMutex = Mutex()
     private data class SyncResolution(val termId: String, val defaultId: String?)
-    private var sync: Deferred<SyncResolution?>? = null
+    private enum class SyncDisposition { ATTEMPTED, CACHE_ONLY }
+    private data class SyncResult(val disposition: SyncDisposition, val resolution: SyncResolution?)
+    private var sync: Deferred<SyncResult>? = null
     private var syncKey: String? = null
     private var closed = false
     private var revision = Uuid.random().toString()
@@ -101,6 +104,9 @@ class ScheduleRuntime(
                 revision = record.bindingRevision
                 native.clear(ScheduleNativeStatus.NOT_SYNCED, revision)
                 showRecord(record, resetWeek = true)
+                // A cold start after 23:00 must say "cache only" straight away instead of looking
+                // like it is about to sync: nothing will be sent until the window reopens.
+                if (SchoolServiceHours.isCacheOnly(nowMillis())) markServiceClosed()
                 publishNative(cached = true)
             } else {
                 val prompt = !persistence.hasSeenPrompt(resolved)
@@ -148,7 +154,6 @@ class ScheduleRuntime(
         revision = record.bindingRevision
         showRecord(record)
     }
-
     fun courseIdForOccurrence(id: String): String? {
         val record = stored ?: return null
         val snapshot = record.snapshots.firstOrNull { it.term.id == record.sourceTermId } ?: return null
@@ -211,6 +216,12 @@ class ScheduleRuntime(
         val owner = attempt.owner
         val ticket = attempt.generation
         val inputTicket = attempt.inputGeneration
+        if (SchoolServiceHours.isCacheOnly(nowMillis())) {
+            attempt.phase = ScheduleVerificationPhase.FAILED
+            markServiceClosed()
+            return false
+        }
+        clearServiceClosed()
         if (closed || account.isBlank() || account.length > 128 || password.isEmpty() || password.length > 512) {
             attempt.phase = ScheduleVerificationPhase.FAILED
             mutableState.value = mutableState.value.copy(message = AppText.Schedule.VERIFY_FAILED)
@@ -222,13 +233,23 @@ class ScheduleRuntime(
             return false
         }
         var retained = false
-        val request = scope.async(start = CoroutineStart.LAZY) { candidate.authenticate(account.trim(), password) }
+        val request = scope.async(start = CoroutineStart.LAZY) {
+            try {
+                ensureServiceOpen()
+                Result.success(candidate.authenticate(account.trim(), password))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            }
+        }
         verificationRequest = request
         mutableState.value = mutableState.value.copy(verifying = true, message = null)
         try {
             request.start()
-            val identity = request.await()
+            val result = request.await()
             if (!isBindingAttemptCurrent(attempt)) return false
+            val identity = result.getOrThrow()
             check(identity.account == account.trim())
             pending = Verification(owner, ticket, inputTicket, account.trim(), password, candidate, attempt)
             attempt.phase = ScheduleVerificationPhase.VERIFIED
@@ -238,6 +259,14 @@ class ScheduleRuntime(
         } catch (cancelled: CancellationException) {
             if (!isBindingAttemptCurrent(attempt)) return false
             throw cancelled
+        } catch (_: AcademicMaintenanceException) {
+            // A closed window is not a rejected credential. Say so, keep any previous binding, and
+            // leave the form usable so the user can test again after 06:00 without retyping.
+            if (isBindingAttemptCurrent(attempt)) {
+                markServiceClosed()
+                mutableState.value = mutableState.value.copy(verifying = false)
+            }
+            return false
         } catch (_: Exception) {
             if (isBindingAttemptCurrent(attempt)) {
                 attempt.phase = ScheduleVerificationPhase.FAILED
@@ -321,9 +350,18 @@ class ScheduleRuntime(
 
     /** Auto and manual requests for the same target share one task; different terms serialize. */
     suspend fun refresh(termId: String? = null) {
-        val owner = mutableState.value.owner ?: return
+        refreshInternal(termId)
+    }
+
+    private suspend fun refreshInternal(termId: String?): SyncDisposition {
+        val owner = mutableState.value.owner ?: return SyncDisposition.ATTEMPTED
         val ticket = generation
-        val initial = stored ?: return
+        if (SchoolServiceHours.isCacheOnly(nowMillis())) {
+            markServiceClosed()
+            publishNative(cached = true)
+            return SyncDisposition.CACHE_ONLY
+        }
+        val initial = stored ?: return SyncDisposition.ATTEMPTED
         val requestedId = termId ?: initial.selectedTermId
         val requestedKey = "$ticket:$requestedId"
         val cachedDefault = initial.terms.singleOrNull { it.isDefault }?.id ?: initial.terms.singleOrNull()?.id
@@ -340,8 +378,16 @@ class ScheduleRuntime(
                     sameTarget = true
                     scope.async(start = CoroutineStart.LAZY) {
                         var resolved: SyncResolution? = null
-                        performSync(owner, ticket, requestedId) { resolved = it }
-                        resolved
+                        try {
+                            performSync(owner, ticket, requestedId) { resolved = it }
+                            SyncResult(SyncDisposition.ATTEMPTED, resolved)
+                        } catch (_: AcademicMaintenanceException) {
+                            if (isCurrent(owner, ticket, initial.account)) {
+                                markServiceClosed()
+                                publishNative(cached = true)
+                            }
+                            SyncResult(SyncDisposition.CACHE_ONLY, resolved)
+                        }
                     }.also {
                         sync = it
                         syncKey = requestedKey
@@ -349,15 +395,24 @@ class ScheduleRuntime(
                     }
                 }
             }
-            val resolved = task.await()
+            val result = task.await()
+            if (result.disposition == SyncDisposition.CACHE_ONLY) return result.disposition
+            val resolved = result.resolution
             val defaultId = resolved?.defaultId ?: cachedDefault
             val wanted = requestedId.ifBlank { defaultId.orEmpty() }
             val actual = resolved?.termId ?: activeRequested.ifBlank { defaultId.orEmpty() }
-            if (sameTarget || (wanted.isNotBlank() && wanted == actual)) return
+            if (sameTarget || (wanted.isNotBlank() && wanted == actual)) return result.disposition
         }
+        return SyncDisposition.ATTEMPTED
     }
 
-    /** Persistent first-foreground attempt per school day; a failure never turns every resume into a loop. */
+    /**
+     * Persistent first-foreground attempt per school day; a failure never turns every resume into a loop.
+     *
+     * The nightly closed window is deliberately *not* an attempt: nothing is sent, so the day keeps
+     * its one automatic sync for after 06:00 instead of spending it on a refusal the service itself
+     * would have answered anyway. The cached timetable and its native copy are still published.
+     */
     suspend fun onForeground() {
         runCatching { native.refreshCapabilities() }.onFailure { nativeFailure() }
         if (pendingCleanup != null) {
@@ -365,32 +420,50 @@ class ScheduleRuntime(
             setOwner(mutableState.value.owner, force = true)
         }
         if (mutableState.value.storageFailure && !recoverStorage()) return
+        val now = nowMillis()
+        val cacheOnly = SchoolServiceHours.isCacheOnly(now)
+        if (cacheOnly) markServiceClosed() else clearServiceClosed()
         val current = stored ?: return
         if (!isCurrent(current.owner, generation)) return
         publishNative(cached = true)
+        if (cacheOnly) return
         val owner = current.owner
         val ticket = generation
-        val date = scheduleSchoolDate(nowMillis()).toString()
+        val date = scheduleSchoolDate(now).toString()
         fun markAttempt(key: String): Boolean {
             val latest = stored ?: return false
-            if (!isCurrent(owner, ticket, latest.account)) return false
+            if (!isCurrent(owner, ticket, current.account)) return false
             val validIds = latest.terms.map { it.id }.toSet() + "default" + key
             val attempts = latest.dailyAttempts.filter { (id, day) -> id != key && day == date && id in validIds } + (key to date)
-            return save(latest.copy(dailyAttempts = attempts), owner, ticket, latest.account)
+            return save(latest.copy(dailyAttempts = attempts), owner, ticket, current.account)
+        }
+        fun refundAttempt(key: String) {
+            // Refund only this operation's marker, never a newer binding or another day's attempt.
+            val latest = stored ?: return
+            if (latest.dailyAttempts[key] == date) {
+                save(latest.copy(dailyAttempts = latest.dailyAttempts - key), owner, ticket, current.account)
+            }
         }
         // Resolve the server's current semester daily even while the user is browsing history.
         // The default alias migrates to the canonical returned term at the same commit boundary.
         val sourceKey = current.sourceTermId.ifBlank { "default" }
         if (current.dailyAttempts[sourceKey] != date && current.dailyAttempts["default"] != date) {
             if (!markAttempt("default")) return
-            refresh("")
+            if (refreshInternal("") == SyncDisposition.CACHE_ONLY) {
+                refundAttempt("default")
+                return
+            }
         }
         val latest = stored ?: return
-        if (!isCurrent(owner, ticket, latest.account) || mutableState.value.needsCredentials) return
+        if (!isCurrent(owner, ticket, current.account) || mutableState.value.needsCredentials) return
         val selected = latest.selectedTermId
         if (selected.isNotBlank() && selected != latest.sourceTermId && latest.dailyAttempts[selected] != date) {
+            if (SchoolServiceHours.isCacheOnly(nowMillis())) {
+                markServiceClosed()
+                return
+            }
             if (!markAttempt(selected)) return
-            refresh(selected)
+            if (refreshInternal(selected) == SyncDisposition.CACHE_ONLY) refundAttempt(selected)
         }
     }
 
@@ -494,7 +567,8 @@ class ScheduleRuntime(
     private suspend fun performSync(owner: String, ticket: Long, requestedId: String, resolved: (SyncResolution) -> Unit) {
         val captured = stored ?: return
         if (!isCurrent(owner, ticket, captured.account)) return
-        mutableState.value = mutableState.value.copy(busy = true, message = null)
+        ensureServiceOpen()
+        mutableState.value = mutableState.value.copy(busy = true, message = null, serviceClosed = false)
         var loggedInThisSync = false
         val client = try { source ?: sourceFactory().also { source = it; sourceAuthenticated = false } }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -505,6 +579,7 @@ class ScheduleRuntime(
         }
         suspend fun login() {
             if (!isCurrent(owner, ticket, captured.account)) throw CancellationException()
+            ensureServiceOpen()
             if (loggedInThisSync) throw AcademicSessionExpiredException()
             loggedInThisSync = true
             mutableState.value = mutableState.value.copy(reauthenticating = true)
@@ -515,6 +590,7 @@ class ScheduleRuntime(
             mutableState.value = mutableState.value.copy(reauthenticating = false)
         }
         suspend fun load(): Pair<List<ScheduleTerm>, ScheduleSnapshot> {
+            ensureServiceOpen()
             val terms = client.terms()
             if (!isCurrent(owner, ticket, captured.account)) throw CancellationException()
             if (terms.isEmpty() || terms.size > 128 || terms.any { it.id.isBlank() } || terms.map { it.id }.distinct().size != terms.size) throw AcademicProtocolException()
@@ -523,6 +599,7 @@ class ScheduleRuntime(
                 ?: terms.singleOrNull()
                 ?: throw AcademicProtocolException() // Never pick the first HTML option as the current term.
             resolved(SyncResolution(selected.id, terms.singleOrNull { it.isDefault }?.id ?: terms.singleOrNull()?.id))
+            ensureServiceOpen()
             return terms to client.fetch(selected)
         }
         try {
@@ -568,10 +645,12 @@ class ScheduleRuntime(
                 selectedTermId = selectedTerm, dailyAttempts = attempts)
             if (!save(next, owner, ticket, captured.account)) return
             showRecord(next, resetWeek = mutableState.value.snapshot == null)
-            mutableState.value = mutableState.value.copy(needsCredentials = false, message = null)
+            mutableState.value = mutableState.value.copy(needsCredentials = false, serviceClosed = false, message = null)
             publishNative(cached = healthy.term.id != sourceTerm)
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (maintenance: AcademicMaintenanceException) {
+            throw maintenance // Keep the binding/session; the coalescing layer reports this skipped attempt.
         } catch (_: AcademicAuthenticationException) {
             if (isCurrent(owner, ticket, captured.account)) {
                 sourceAuthenticated = false
@@ -676,6 +755,18 @@ class ScheduleRuntime(
 
     private fun nativeFailure() {
         mutableState.value = mutableState.value.copy(message = AppText.Schedule.NATIVE_UPDATE_FAILED)
+    }
+
+    private fun ensureServiceOpen() {
+        if (SchoolServiceHours.isCacheOnly(nowMillis())) throw AcademicMaintenanceException()
+    }
+
+    private fun markServiceClosed() {
+        mutableState.value = mutableState.value.copy(serviceClosed = true)
+    }
+
+    private fun clearServiceClosed() {
+        if (mutableState.value.serviceClosed) mutableState.value = mutableState.value.copy(serviceClosed = false)
     }
 
     private fun isCurrent(owner: String, ticket: Long, account: String? = null): Boolean =

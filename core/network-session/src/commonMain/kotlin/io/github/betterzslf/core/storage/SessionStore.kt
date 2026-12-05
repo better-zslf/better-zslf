@@ -125,6 +125,14 @@ class SessionStore(
         return saved
     }
 
+    /** A restore refused at the transport boundary was never sent; allow the next daytime resume. */
+    internal fun releaseUnsentAutoLogin(snapshot: SessionSnapshot) {
+        if (autoAttempted === snapshot && current === snapshot) {
+            autoAttempted = null
+            autoAttemptedAt = null
+        }
+    }
+
     /** A stale rejection cannot discard credentials chosen by a newer login. */
     internal fun forgetRejectedLogin(authority: Any, attempt: Any, rejected: RememberedCampusLogin) {
         val snapshot = loginClaimSnapshot(authority, attempt) ?: return

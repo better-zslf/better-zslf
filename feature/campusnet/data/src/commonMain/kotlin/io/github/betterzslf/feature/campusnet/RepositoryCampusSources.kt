@@ -65,4 +65,5 @@ private fun ApiError.campusIssue(): CampusIssue = when (this) {
     is ApiError.Decode -> CampusIssue.MALFORMED
     is ApiError.Http -> CampusIssue.HTTP
     is ApiError.Storage -> CampusIssue.STORAGE
+    ApiError.Maintenance -> CampusIssue.MAINTENANCE
 }

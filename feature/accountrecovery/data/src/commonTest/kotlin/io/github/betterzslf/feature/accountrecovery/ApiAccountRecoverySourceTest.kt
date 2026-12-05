@@ -92,6 +92,7 @@ class ApiAccountRecoverySourceTest {
             ApiError.Http(503, "fixture-secret") to RecoveryIssue.HTTP,
             ApiError.Decode("fixture-secret") to RecoveryIssue.DECODE,
             ApiError.Storage("fixture-secret") to RecoveryIssue.STORAGE,
+            ApiError.Maintenance to RecoveryIssue.MAINTENANCE,
         )
         assertEquals(RecoveryIssue.entries.toSet(), errors.map { it.second }.toSet())
         for ((error, expected) in errors) {

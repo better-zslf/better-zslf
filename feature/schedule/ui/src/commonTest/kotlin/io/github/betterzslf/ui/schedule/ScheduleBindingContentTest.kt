@@ -49,10 +49,12 @@ class ScheduleBindingContentTest {
     }
 
     @Test fun runtimeMessagesAreFiniteRatherThanAcceptingArbitraryServiceText() {
-        assertEquals(10, ScheduleBindingMessage.entries.size)
+        assertEquals(11, ScheduleBindingMessage.entries.size)
         assertEquals(AppText.Schedule.STORAGE_FAILURE, ScheduleBindingMessage.STORAGE_FAILURE.text())
         assertEquals(AppText.Schedule.CREDENTIALS_REQUIRED, ScheduleBindingMessage.CREDENTIALS_REQUIRED.text())
         assertEquals(AppText.Common.READ_FAILED, ScheduleBindingMessage.READ_FAILED.text())
+        // The nightly closed window reads as a cache-only notice, never as a credential problem.
+        assertEquals(AppText.Schedule.CACHE_ONLY, ScheduleBindingMessage.SERVICE_CLOSED.text())
         assertTrue(ScheduleBindingMessage.entries.all { it.text().isNotBlank() })
     }
 }

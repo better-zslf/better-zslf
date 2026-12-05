@@ -18,7 +18,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "better-zslf"
-include(":core:text", ":core:run-model", ":core:logging", ":core:storage", ":core:network-session", ":design-system")
+include(":core:text", ":core:run-model", ":core:logging", ":core:storage", ":core:service-hours", ":core:network-session", ":design-system")
 include(":feature:services:presentation", ":feature:services:ui", ":feature:run:api")
 include(":feature:run:domain", ":feature:run:data", ":feature:run:presentation", ":feature:run:ui")
 include(":feature:run:runtime")

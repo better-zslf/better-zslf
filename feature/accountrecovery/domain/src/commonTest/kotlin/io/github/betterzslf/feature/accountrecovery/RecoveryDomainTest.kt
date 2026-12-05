@@ -42,7 +42,7 @@ class RecoveryDomainTest {
     }
 
     @Test fun domainClassificationsAreFixedAndDoNotConflateSmsAcknowledgementWithResetLogout() {
-        assertEquals(listOf("AUTHENTICATION", "BUSINESS", "VALIDATION", "TIMEOUT", "NETWORK", "HTTP", "DECODE", "STORAGE"),
+        assertEquals(listOf("AUTHENTICATION", "BUSINESS", "VALIDATION", "TIMEOUT", "NETWORK", "HTTP", "DECODE", "STORAGE", "MAINTENANCE"),
             RecoveryIssue.entries.map { it.name })
         assertEquals(listOf("CLEARED", "CLEAR_FAILED", "NEW_SESSION_PRESERVED"), RecoveryLogout.entries.map { it.name })
         assertEquals(listOf("PHONE_FORMAT", "SMS_CODE_REQUIRED", "PASSWORD_POLICY", "PASSWORD_MISMATCH"),

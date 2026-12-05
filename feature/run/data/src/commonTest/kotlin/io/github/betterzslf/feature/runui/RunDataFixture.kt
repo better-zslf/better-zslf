@@ -21,7 +21,7 @@ internal class RunDataFixture(engine: MockEngine, authenticated: Boolean = true,
     val storage = MemoryKeyValueStore()
     val sessions = SessionStore(storage).apply { if (authenticated) save(runFixtureSession(owner = owner)) }
     private val http = HttpClient(engine)
-    val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+    val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
     val readTransport = RunReadTransport(api)
     fun close() { api.close(); http.close() }
 }

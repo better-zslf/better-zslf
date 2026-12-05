@@ -28,6 +28,7 @@ MODULES = {
     ":core:run-model": "core/run-model",
     ":core:logging": "core/logging",
     ":core:network-session": "core/network-session",
+    ":core:service-hours": "core/service-hours",
     ":core:storage": "core/storage",
     ":platform:storage": "platform/storage",
     ":platform:location": "platform/location",
@@ -77,7 +78,8 @@ ALLOWED_PROJECTS = {
     ":core:text": frozenset(),
     ":core:run-model": frozenset({":core:text"}),
     ":core:logging": frozenset(),
-    ":core:network-session": frozenset({":core:text", ":core:logging", ":core:storage"}),
+    ":core:network-session": frozenset({":core:text", ":core:logging", ":core:storage", ":core:service-hours"}),
+    ":core:service-hours": frozenset(),
     ":core:storage": frozenset(),
     ":platform:storage": frozenset({":core:storage", ":core:text"}),
     # Location capability: expect/actual platform module over run coordinates only.
@@ -96,7 +98,7 @@ ALLOWED_PROJECTS = {
     ":platform-ui:readonly-map": frozenset({":core:text", ":core:run-model"}),
     ":feature:schedule:api": frozenset(),
     ":feature:schedule:domain": frozenset({":feature:schedule:api"}),
-    ":feature:schedule:data": frozenset({":feature:schedule:domain"}),
+    ":feature:schedule:data": frozenset({":feature:schedule:domain", ":core:service-hours"}),
     ":feature:home:presentation": frozenset({":feature:schedule:api", ":feature:schedule:domain", ":core:text"}),
     ":feature:home:ui": frozenset({":feature:home:presentation", ":design-system", ":core:text"}),
     ":feature:update:domain": frozenset(),
@@ -124,11 +126,11 @@ ALLOWED_PROJECTS = {
     ":feature:content:presentation": frozenset({":feature:content:domain", ":core:network-session", ":core:text"}),
     ":platform:updates": frozenset({":feature:update:domain", ":core:text"}),
     ":platform:schedule-native": frozenset({":feature:schedule:domain", ":core:text", ":platform:storage"}),
-    ":feature:schedule:runtime": frozenset({":feature:schedule:domain", ":platform:schedule-native", ":core:text", ":core:storage"}),
+    ":feature:schedule:runtime": frozenset({":feature:schedule:domain", ":platform:schedule-native", ":core:text", ":core:storage", ":core:service-hours"}),
     # Remaining schedule UI batch: pages/models read api models and the runtime render state.
     ":feature:schedule:ui": frozenset({":design-system", ":core:text", ":feature:schedule:api", ":feature:schedule:runtime"}),
 }
-PURE_MODULES = frozenset({":core:text", ":core:run-model", ":core:logging", ":core:storage", ":feature:run:api", ":feature:services:presentation",
+PURE_MODULES = frozenset({":core:text", ":core:service-hours", ":core:run-model", ":core:logging", ":core:storage", ":feature:run:api", ":feature:services:presentation",
                           ":feature:schedule:api", ":feature:schedule:domain", ":feature:home:presentation",
                           ":feature:update:domain", ":feature:update:presentation",
                           ":feature:accountrecovery:domain", ":feature:accountrecovery:presentation",
@@ -370,7 +372,7 @@ NAVIGATION_PATH = "shared/src/commonMain/kotlin/io/github/betterzslf/navigation/
 NETWORK_SOURCE = "core/network-session/src/commonMain/kotlin/io/github/betterzslf/"
 # Exact legacy transport contracts, not a module-wide raw JSON escape hatch.
 LEGACY_JSON_HEADERS = {
-    ("core/net/ApiClient.kt", "ApiClient"): 'class ApiClient(httpClient: HttpClient, private val sessionStore: SessionStore, val config: ApiConfig = ApiConfig(), private val json: Json = Json { ignoreUnknownKeys = true },)',
+    ("core/net/ApiClient.kt", "ApiClient"): 'class ApiClient(httpClient: HttpClient, private val sessionStore: SessionStore, val config: ApiConfig = ApiConfig(), private val json: Json = Json { ignoreUnknownKeys = true }, private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },)',
     ("core/net/ApiClient.kt", "execute"): 'fun execute(endpoint: ApiEndpoint, query: JsonObject = JsonObject(emptyMap()), body: JsonObject? = null, expectedSession: ApiSessionBinding? = null,): ApiResult<JsonElement> = executeWithOptionalLoginGate(endpoint, query, body, expectedSession, loginAttempt = null)',
     ("core/net/ApiClient.kt", "upload"): 'fun upload(file: UploadFile, tableId: String, childType: String = "feedbackImage", tablename: String = "sch_feedback",): ApiResult<JsonElement>',
     ("core/model/Session.kt", "Session"): 'class Session(val token: String, val userInfo: JsonObject, val deptInfo: JsonObject, val mapToken: String? = null, val mapWebType: String? = null,)',
@@ -787,7 +789,8 @@ class _Guard:
                 if name.startswith(PACKAGE + "."):
                     allowed = self.source_owner_allowed(module, name, import_used)
                     if module == ":feature:schedule:runtime" and name.startswith(PACKAGE + ".core."):
-                        allowed = name in (PACKAGE + ".core.text.AppText", PACKAGE + ".core.storage.KeyValueStore")
+                        allowed = name in (PACKAGE + ".core.text.AppText", PACKAGE + ".core.storage.KeyValueStore",
+                                           PACKAGE + ".core.servicehours.SchoolServiceHours")
                     if module == ":platform:schedule-native" and name.startswith(PACKAGE + ".core."):
                         allowed = name == PACKAGE + ".core.text.AppText" or name.startswith(PACKAGE + ".core.text.AppText.")
                     if module == ":platform:schedule-native" and name.startswith(PACKAGE + ".platform.") and name.rsplit(".", 1)[-1] in ("createPlatformServices", "AndroidPlatform", "PlatformServices"):
@@ -867,7 +870,7 @@ class _Guard:
                         and (i == 0 or reference_tokens[i - 1].text != "package")):
                     name, _ = _qualified(reference_tokens, i)
                     in_import = i > 0 and reference_tokens[i - 1].text == "import"
-                    core_contracts = (PACKAGE + ".core.text.AppText", PACKAGE + ".core.storage.KeyValueStore") if module == ":feature:schedule:runtime" else (PACKAGE + ".core.text.AppText",)
+                    core_contracts = (PACKAGE + ".core.text.AppText", PACKAGE + ".core.storage.KeyValueStore", PACKAGE + ".core.servicehours.SchoolServiceHours") if module == ":feature:schedule:runtime" else (PACKAGE + ".core.text.AppText",)
                     restricted_core = module in (":feature:schedule:runtime", ":platform:schedule-native") and name.startswith(PACKAGE + ".core.") and not any(name == entry or name.startswith(entry + ".") for entry in core_contracts)
                     if name.startswith(PACKAGE + ".") and not in_import and (restricted_core or not self.source_owner_allowed(module, name, used)):
                         self.issue("forbidden_reference", path, f"{module} references {name}", source, token.start)

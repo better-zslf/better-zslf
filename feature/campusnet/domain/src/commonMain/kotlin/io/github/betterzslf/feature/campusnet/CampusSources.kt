@@ -1,7 +1,7 @@
 package io.github.betterzslf.feature.campusnet
 
 /** Finite transport classifications, never backend text, URLs, credentials or a networking type. */
-enum class CampusIssue { AUTHENTICATION, BUSINESS, VALIDATION, TIMEOUT, NETWORK, MALFORMED, HTTP, STORAGE }
+enum class CampusIssue { AUTHENTICATION, BUSINESS, VALIDATION, TIMEOUT, NETWORK, MALFORMED, HTTP, STORAGE, MAINTENANCE }
 
 sealed interface CampusOutcome<out T> {
     data class Success<T>(val data: T) : CampusOutcome<T>

@@ -195,7 +195,7 @@ class AccountRecoveryRepositoryTest {
         }
         val sessions = SessionStore(storage).apply { save(fixtureSession()) }
         val http = HttpClient(MockEngine { respond("""{"code":200,"data":{}}""") })
-        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app"))
+        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app"), nowMillis = { 0L })
         try {
             val bound = assertNotNull(AuthRepository(api, sessions).boundToCurrentSession())
             val epoch = sessions.revision.value
@@ -222,7 +222,7 @@ class AccountRecoveryRepositoryTest {
         val sessions = SessionStore(storage).apply { save(fixtureSession()) }
         var calls = 0
         val http = HttpClient(MockEngine { calls++; respond("""{"code":200,"data":{}}""") })
-        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app"))
+        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app"), nowMillis = { 0L })
         try {
             val bound = assertNotNull(AuthRepository(api, sessions).boundToCurrentSession())
             val epoch = sessions.revision.value

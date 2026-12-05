@@ -42,7 +42,7 @@ class RunRepositoryTransport(private val repository: RunRepository) : RunUploadT
             // code=200 maps to this local batch marker, not a remote batch receipt or run score.
             is ApiResult.Success -> RunSendResult.Accepted(batch.batchId)
             is ApiResult.Failure -> when (val error = result.error) {
-                is ApiError.Authentication, is ApiError.Validation, is ApiError.Business -> RunSendResult.NotAccepted(error.message)
+                is ApiError.Authentication, is ApiError.Validation, is ApiError.Business, ApiError.Maintenance -> RunSendResult.NotAccepted(error.message)
                 is ApiError.Http -> if (error.status == 404 || error.status == 405) RunSendResult.NotAccepted(error.message, mayFailover = true) else RunSendResult.Unknown(error.message)
                 is ApiError.Network, is ApiError.Timeout, is ApiError.Decode, is ApiError.Storage -> RunSendResult.Unknown(error.message)
             }

@@ -51,7 +51,7 @@ class PublicRunPreviewSourceTest {
         val api = ApiClient(http, sessions, ApiConfig(
             appBaseUrl = "https://app.fixture.invalid/app",
             runBaseUrl = "https://run.fixture.invalid",
-        ))
+        ), nowMillis = { 0L })
         val ownerJob = Job()
         val source = PublicRunPreviewSource(api, sessions, CoroutineScope(ownerJob))
 

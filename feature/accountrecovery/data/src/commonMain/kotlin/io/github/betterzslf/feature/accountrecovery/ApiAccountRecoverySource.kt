@@ -88,6 +88,8 @@ internal fun ApiError.toRecoveryIssue(): RecoveryIssue = when (this) {
     is ApiError.Http -> RecoveryIssue.HTTP
     is ApiError.Decode -> RecoveryIssue.DECODE
     is ApiError.Storage -> RecoveryIssue.STORAGE
+    ApiError.Maintenance -> RecoveryIssue.MAINTENANCE
 }
 
-private fun RecoveryIssue.isExplicitRejection(): Boolean = this == RecoveryIssue.BUSINESS || this == RecoveryIssue.VALIDATION
+private fun RecoveryIssue.isExplicitRejection(): Boolean =
+    this == RecoveryIssue.BUSINESS || this == RecoveryIssue.VALIDATION || this == RecoveryIssue.MAINTENANCE

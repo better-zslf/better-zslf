@@ -107,4 +107,5 @@ private fun ApiError.readIssue(): RunReadIssue = when (this) {
     is ApiError.Decode -> RunReadIssue.MALFORMED
     is ApiError.Http -> RunReadIssue.HTTP
     is ApiError.Storage -> RunReadIssue.STORAGE
+    ApiError.Maintenance -> RunReadIssue.MAINTENANCE
 }

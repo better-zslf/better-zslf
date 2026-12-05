@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.core.net.ApiClient
 import io.github.betterzslf.core.net.ApiLoginOutcome
+import io.github.betterzslf.core.net.ApiLoginIssue
 import io.github.betterzslf.core.storage.SessionStore
 import io.github.betterzslf.data.AppRepositories
 import io.github.betterzslf.feature.settings.SettingsStore
@@ -155,7 +156,13 @@ class AppGraph(
     private var campusRestoreJob: Job? = null
 
     private fun restoreCampusLogin() {
-        if (sessions.session.value != null || !sessions.remembersLogin.value || clearingLocalData || closing || campusRestoreJob != null) return
+        if (sessions.session.value != null || clearingLocalData || closing || campusRestoreJob != null) return
+        if (api.isCacheOnly()) {
+            campusRestoreNotice = AppText.Common.SCHOOL_CACHE_ONLY
+            return
+        }
+        if (campusRestoreNotice == AppText.Common.SCHOOL_CACHE_ONLY) campusRestoreNotice = null
+        if (!sessions.remembersLogin.value) return
         campusRestoring = true
         val restore = applicationScope.launch(start = CoroutineStart.LAZY) {
             val job = currentCoroutineContext()[Job]
@@ -165,7 +172,9 @@ class AppGraph(
                 val outcome = api.loginWithRememberedCredentials()
                 if (campusRestoreJob === job && !clearingLocalData && sessions.session.value == null) {
                     campusRestoreNotice = when (outcome) {
-                        is ApiLoginOutcome.Rejected -> AppText.Auth.AUTO_LOGIN_REJECTED
+                        is ApiLoginOutcome.Rejected -> if (outcome.issue == ApiLoginIssue.MAINTENANCE) {
+                            AppText.Common.SCHOOL_CACHE_ONLY
+                        } else AppText.Auth.AUTO_LOGIN_REJECTED
                         is ApiLoginOutcome.Unknown -> AppText.Auth.AUTO_LOGIN_INCOMPLETE
                         else -> campusRestoreNotice
                     }

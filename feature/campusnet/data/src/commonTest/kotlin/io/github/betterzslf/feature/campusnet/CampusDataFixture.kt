@@ -25,7 +25,7 @@ internal class CampusDataFixture(engine: MockEngine, authenticated: Boolean = tr
     val api = ApiClient(http, sessions, ApiConfig(
         appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid",
         filesBaseUrl = "https://files.fixture.invalid/userfiles/",
-    ))
+    ), nowMillis = { 0L })
     val campusNetwork = CampusNetworkRepository(api)
     val campusPortal = CampusPortalRepository(api)
     fun close() { api.close(); http.close() }

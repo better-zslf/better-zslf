@@ -10,6 +10,7 @@ import io.github.betterzslf.core.text.AppText
  */
 fun CampusLoginIssue.displayText(): String = when (this) {
     CampusLoginIssue.VALIDATION -> AppText.Common.CHECK_REQUIRED_PARAMETERS
+    CampusLoginIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
     CampusLoginIssue.AUTHENTICATION -> AppText.Auth.EXPIRED_SESSION_RELOGIN_REQUIRED
     CampusLoginIssue.BUSINESS -> AppText.Common.OPERATION_UNSUCCESSFUL_TRY_AGAIN_LATER
     CampusLoginIssue.SESSION_CHANGED -> AppText.Auth.OPERATION_SESSION_CHANGED_RECONFIRM_BEFORE_CONTINUING

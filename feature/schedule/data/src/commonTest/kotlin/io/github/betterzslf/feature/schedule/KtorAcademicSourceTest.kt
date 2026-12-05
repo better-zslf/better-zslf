@@ -12,13 +12,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.*
+import kotlin.time.Instant
 
 class KtorAcademicSourceTest {
+    /**
+     * 12:00 school time (04:00Z), i.e. three hours clear of both cutoffs.
+     *
+     * Every pre-existing fixture here is about cookies, redirects, parsing and expiry — never about
+     * the clock — so they are pinned to a fixed daytime instant. Without the pin these tests would
+     * fail purely because the machine happened to run them after 23:00 UTC+8, which is exactly the
+     * bug this suite now covers on purpose in [AcademicMaintenanceWindowTest].
+     */
+    private val daytime = Instant.parse("2026-12-05T04:00:00Z").toEpochMilliseconds()
+
+    /** Production-path factory (real clock) is untouched; fixtures bind the clock explicitly. */
+    private fun daytimeSource(client: HttpClient): AcademicSource = createAcademicSourceAt(client) { daytime }
+
     private fun body(content: OutgoingContent): Parameters = parseQueryString(assertIs<OutgoingContent.ByteArrayContent>(content).bytes().decodeToString())
 
     @Test fun constructionUnauthenticatedReadsAndCloseNeverStartNetworkWork() = runTest {
         var requests = 0
-        val source = createAcademicSource(HttpClient(MockEngine { requests++; error("No automatic request") }))
+        val source = daytimeSource(HttpClient(MockEngine { requests++; error("No automatic request") }))
         assertEquals(0, requests)
         assertFailsWith<AcademicSessionExpiredException> { source.terms() }
         assertFailsWith<AcademicSessionExpiredException> { source.fetch(ScheduleFixtures.term) }
@@ -73,7 +87,7 @@ class KtorAcademicSourceTest {
             header(HttpHeaders.Authorization, "fixture-campus-token")
             header(HttpHeaders.Cookie, "fixture-campus-cookie")
         } }
-        val source = createAcademicSource(owner)
+        val source = daytimeSource(owner)
         try {
             assertTrue(requests.isEmpty())
             assertEquals(ScheduleFixtures.account, source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password).account)
@@ -89,7 +103,7 @@ class KtorAcademicSourceTest {
 
     @Test fun loginResponseMayRetainItsFormWhileAFreshStrictIdentityProvesTheSession() = runTest {
         var profileGets = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login)
                 "/jsxsd/xk/LoginToXk" -> respond(ScheduleFixtures.login, headers = headersOf(HttpHeaders.SetCookie,
@@ -112,7 +126,7 @@ class KtorAcademicSourceTest {
     @Test fun incorrectPasswordStillFailsWhenTheFreshMainPageIsALoginForm() = runTest {
         var loginPosts = 0
         var profileGets = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             if (request.url.encodedPath == "/jsxsd/xk/LoginToXk") loginPosts++
             if (request.url.encodedPath == "/jsxsd/framework/xsMain.jsp") profileGets++
             respond(ScheduleFixtures.login)
@@ -127,7 +141,7 @@ class KtorAcademicSourceTest {
 
     @Test fun loginRootPostRedirectAndFinalProfileAllUseRootRefererWithoutChangingUaOrAccept() = runTest {
         val paths = mutableListOf<String>()
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             val path = request.url.encodedPath
             paths += path
             assertEquals(ACADEMIC_ORIGIN + ACADEMIC_BASE_PATH, request.headers["Referer"])
@@ -153,7 +167,7 @@ class KtorAcademicSourceTest {
 
     @Test fun postPathlessSessionCannotReplaceTheRootScopedSessionNeededByMain() = runTest {
         var mainGets = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login, headers = headersOf(HttpHeaders.SetCookie,
                     "JSESSIONID=fixture-broad-root; Path=/jsxsd/; Secure; HttpOnly"))
@@ -181,7 +195,7 @@ class KtorAcademicSourceTest {
 
     @Test fun defaultSessionPathIsTheRequestDirectoryAndLongerMatchingScopesAreSentFirst() = runTest {
         var siblingGets = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login, headers = headersOf(HttpHeaders.SetCookie,
                     "JSESSIONID=fixture-broad-root; Path=/jsxsd/; Secure; HttpOnly"))
@@ -280,7 +294,7 @@ class KtorAcademicSourceTest {
     }
 
     @Test fun httpSuccessAndARandomAccountMentionAreNeverAuthenticationSuccess() = runTest {
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login)
                 "/jsxsd/xk/LoginToXk" -> respond("<html>200 does not prove identity</html>")
@@ -293,7 +307,7 @@ class KtorAcademicSourceTest {
 
     @Test fun invalidPasswordLoginShellReturnsAuthenticationExceptionWithoutSavingCredentials() = runTest {
         var posts = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             if (request.method == HttpMethod.Post) posts++
             respond(ScheduleFixtures.login)
         }))
@@ -308,7 +322,7 @@ class KtorAcademicSourceTest {
     @Test fun expiredReadIsReportedAndNeverAutomaticallyReauthenticates() = runTest {
         var loginPosts = 0
         var requests = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             requests++
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login)
@@ -329,7 +343,7 @@ class KtorAcademicSourceTest {
 
     @Test fun aReadLoginShellAlsoExpiresTheSessionWithoutAnotherLoginPost() = runTest {
         var loginPosts = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login)
                 "/jsxsd/xk/LoginToXk" -> { loginPosts++; respond(ScheduleFixtures.identity) }
@@ -347,7 +361,7 @@ class KtorAcademicSourceTest {
     @Test fun crossOriginAndNonHttpsRedirectsAreBlockedBeforeASecondRequest() = runTest {
         for (location in listOf("https://other.invalid/jsxsd/", "http://jwgln.zsc.edu.cn/jsxsd/", "https://jwgln.zsc.edu.cn.evil.invalid/jsxsd/", "https://fixture:secret@jwgln.zsc.edu.cn/jsxsd/", "/outside", "/jsxsd/%2e%2e/outside")) {
             var count = 0
-            val source = createAcademicSource(HttpClient(MockEngine { count++; respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location)) }))
+            val source = daytimeSource(HttpClient(MockEngine { count++; respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location)) }))
             try {
                 assertFailsWith<AcademicProtocolException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
                 assertEquals(1, count)
@@ -357,7 +371,7 @@ class KtorAcademicSourceTest {
 
     @Test fun temporaryPostRedirectNeverReplaysThePasswordForm() = runTest {
         var requests = 0
-        val source = createAcademicSource(HttpClient(MockEngine { request ->
+        val source = daytimeSource(HttpClient(MockEngine { request ->
             requests++
             if (request.method == HttpMethod.Get) respond(ScheduleFixtures.login)
             else respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, "/jsxsd/framework/xsMain.jsp"))
@@ -369,7 +383,7 @@ class KtorAcademicSourceTest {
     }
 
     @Test fun networkErrorsCannotExposeEngineSecretsOrCredentialValues() = runTest {
-        val source = createAcademicSource(HttpClient(MockEngine { throw IllegalStateException("FIXTURE_ENGINE_SECRET") }))
+        val source = daytimeSource(HttpClient(MockEngine { throw IllegalStateException("FIXTURE_ENGINE_SECRET") }))
         try {
             val error = assertFailsWith<AcademicNetworkException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
             assertFalse(error.toString().contains("FIXTURE_ENGINE_SECRET"))
@@ -379,7 +393,7 @@ class KtorAcademicSourceTest {
     }
 
     private fun sourceWithCalendar(calendarHtml: String, status: HttpStatusCode = HttpStatusCode.OK): AcademicSource =
-        createAcademicSource(HttpClient(MockEngine { request ->
+        daytimeSource(HttpClient(MockEngine { request ->
             when (request.url.encodedPath) {
                 "/jsxsd/" -> respond(ScheduleFixtures.login)
                 "/jsxsd/xk/LoginToXk", "/jsxsd/framework/xsMain.jsp" -> respond(ScheduleFixtures.identity)
@@ -430,16 +444,134 @@ class KtorAcademicSourceTest {
     }
 
     @Test fun oversizedResponseIsRejectedBeforeParsingAndRedirectCyclesAreBounded() = runTest {
-        val tooLarge = createAcademicSource(HttpClient(MockEngine {
+        val tooLarge = daytimeSource(HttpClient(MockEngine {
             respond("x", headers = headersOf(HttpHeaders.ContentLength, "2097153"))
         }))
         try { assertFailsWith<AcademicProtocolException> { tooLarge.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) } }
         finally { tooLarge.close() }
         var count = 0
-        val cycle = createAcademicSource(HttpClient(MockEngine { count++; respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/")) }))
+        val cycle = daytimeSource(HttpClient(MockEngine { count++; respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/")) }))
         try {
             assertFailsWith<AcademicProtocolException> { cycle.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
             assertEquals(1, count)
         } finally { cycle.close() }
+    }
+}
+
+/**
+ * The academic service is closed nightly from 23:00 to 06:00 at a fixed UTC+8.
+ *
+ * These cases drive the source with an explicit clock instead of waiting for the real window. They
+ * assert the parts the product depends on: the typed refusal, that no request reaches the engine,
+ * that the retained session/cookies/catalogue survive, and that a refusal is never reported as a
+ * rejected credential.
+ */
+class AcademicMaintenanceWindowTest {
+    private fun at(utc: String) = Instant.parse(utc).toEpochMilliseconds()
+
+    /** A full happy-path engine; any call during the window is a failure, not a fixture. */
+    private class Engine {
+        var calls = 0
+        fun client(): HttpClient = HttpClient(MockEngine { request ->
+            calls++
+            when (request.url.encodedPath) {
+                "/jsxsd/" -> respond(ScheduleFixtures.login)
+                "/jsxsd/xk/LoginToXk" -> respond(ScheduleFixtures.identity)
+                "/jsxsd/framework/xsMain.jsp" -> respond(ScheduleFixtures.identity)
+                "/jsxsd/xskb/xskb_list.do" -> respond(ScheduleFixtures.schedule())
+                "/jsxsd/jxzl/jxzl_query" -> respond(ScheduleFixtures.calendar())
+                else -> error("Unexpected window fixture path")
+            }
+        })
+    }
+
+    @Test fun bothCutoffsAreInclusiveAt23AndExclusiveAt06() = runTest {
+        // 22:59:59.999 local is open; 23:00:00 local is closed.
+        val open = at("2026-12-05T14:59:59.999Z")
+        val closed = at("2026-12-05T15:00:00Z")
+        val stillClosed = at("2026-12-05T21:59:59.999Z")
+        val reopened = at("2026-12-05T22:00:00Z") // 06:00 next day, UTC+8.
+        for ((clock, shouldFail) in listOf(open to false, closed to true, stillClosed to true, reopened to false)) {
+            val engine = Engine()
+            val source = createAcademicSourceAt(engine.client()) { clock }
+            try {
+                if (shouldFail) {
+                    assertFailsWith<AcademicMaintenanceException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
+                    assertEquals(0, engine.calls, "The window must refuse before the socket opens")
+                } else {
+                    assertEquals(ScheduleFixtures.account, source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password).account)
+                    assertTrue(engine.calls > 0)
+                }
+            } finally { source.close() }
+        }
+    }
+
+    @Test fun aWindowThatClosesMidFlightStopsTheNextRedirectionHop() = runTest {
+        var clock = at("2026-12-05T14:59:00Z") // One minute before the cutoff: still open.
+        var calls = 0
+        val source = createAcademicSourceAt(HttpClient(MockEngine { request ->
+            calls++
+            when (request.url.encodedPath) {
+                "/jsxsd/" -> respond(ScheduleFixtures.login)
+                "/jsxsd/xk/LoginToXk" -> {
+                    clock = at("2026-12-05T15:00:00Z")
+                    respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/jsxsd/framework/xsMain.jsp"))
+                }
+                else -> error("A closed window must not reach this hop")
+            }
+        })) { clock }
+        try {
+            assertFailsWith<AcademicMaintenanceException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
+            assertEquals(2, calls, "The login POST started before 23:00; following its redirect must send nothing")
+        } finally { source.close() }
+    }
+
+    @Test fun aClosedWindowKeepsTheRetainedSessionSoCachedReadsStillWork() = runTest {
+        var clock = at("2026-12-05T04:00:00Z") // Noon, open.
+        val engine = Engine()
+        val source = createAcademicSourceAt(engine.client()) { clock }
+        try {
+            source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password)
+            val captured = source.terms().single { it.isDefault }.id
+            assertEquals(ScheduleFixtures.selectedId, captured)
+            // The window shuts. A retry must refuse without dropping the session or the catalogue.
+            clock = at("2026-12-05T15:30:00Z")
+            val before = engine.calls
+            assertFailsWith<AcademicMaintenanceException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
+            assertEquals(before, engine.calls)
+            // The session survived: a read now reports the window, NOT an expired session. If the
+            // identity had been cleared, this would be AcademicSessionExpiredException instead.
+            assertFailsWith<AcademicMaintenanceException> { source.terms() }
+            assertFailsWith<AcademicMaintenanceException> { source.fetch(ScheduleFixtures.term) }
+            assertEquals(before, engine.calls)
+            // Reopening restores normal service against the same catalogued term.
+            clock = at("2026-12-05T22:00:00Z")
+            assertEquals(captured, source.terms().single { it.isDefault }.id)
+        } finally { source.close() }
+    }
+
+    @Test fun aWrongPasswordInsideTheWindowIsReportedAsTheWindowNotAsABadCredential() = runTest {
+        var clock = at("2026-12-05T15:00:00Z")
+        val engine = Engine()
+        val source = createAcademicSourceAt(engine.client()) { clock }
+        try {
+            // Still closed, and a deliberately wrong password: the window is decided first, so the
+            // user is never told the credential was rejected when nothing was ever sent.
+            assertFailsWith<AcademicMaintenanceException> { source.authenticate(ScheduleFixtures.account, "fixture-wrong-password") }
+            assertEquals(0, engine.calls, "A wrong password in the window is still the window, not a credential verdict")
+            // After 06:00 the same wrong password is judged by the service again, as a credential.
+            clock = at("2026-12-05T22:00:00Z")
+            assertFailsWith<AcademicAuthenticationException> { source.authenticate("bad account!", ScheduleFixtures.password) }
+        } finally { source.close() }
+    }
+
+    @Test fun theWindowIsDecidedBeforeAnyInputVerdictSoBothFailuresStayDistinct() = runTest {
+        var calls = 0
+        val source = createAcademicSourceAt(HttpClient(MockEngine { calls++; error("no send") })) { at("2026-12-05T15:00:00Z") }
+        try {
+            // The window is decided first: transport-independent, and it never tells the user the password was wrong.
+            assertFailsWith<AcademicMaintenanceException> { source.authenticate("bad account!", ScheduleFixtures.password) }
+            assertEquals(0, calls)
+        } finally { source.close() }
     }
 }

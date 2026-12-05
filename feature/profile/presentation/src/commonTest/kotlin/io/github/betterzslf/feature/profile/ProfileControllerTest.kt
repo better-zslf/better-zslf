@@ -3,6 +3,7 @@ package io.github.betterzslf.feature.profile
 import io.github.betterzslf.core.model.Session
 import io.github.betterzslf.core.result.ApiError
 import io.github.betterzslf.core.result.ApiResult
+import io.github.betterzslf.core.text.AppText
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
@@ -47,21 +48,35 @@ class ProfileControllerTest {
         var metadata: ProfilePhotoMetadata = ProfilePhotoMetadata.Empty
         var onPhoto: (() -> Unit)? = null
         var fail = false
+        /** Mirrors the transport: the cache-only window refuses all three reads without HTTP. */
+        var cacheOnly = false
         override fun boundToCurrentSession(): BoundProfileSource? {
             val captured = sessions.value ?: return null
             return object : BoundProfileSource {
                 override val isBoundToCurrentSession: Boolean get() = sessions.value?.userId == captured.userId && sessions.value?.token == captured.token
                 override suspend fun readFields(): ApiResult<ProfileFields> {
                     fieldsCalls++; fieldsGate?.await()
-                    return if (fail) ApiResult.Failure(ApiError.Decode()) else ApiResult.Success(ProfileFields(captured.userId, "Fixture school", "Fixture student", "Fixture account", "Fixture role", null))
+                    return when {
+                        cacheOnly -> ApiResult.Failure(ApiError.Maintenance)
+                        fail -> ApiResult.Failure(ApiError.Decode())
+                        else -> ApiResult.Success(ProfileFields(captured.userId, "Fixture school", "Fixture student", "Fixture account", "Fixture role", null))
+                    }
                 }
                 override suspend fun readStatistics(): ApiResult<ProfileStatistics> {
                     statsCalls++
-                    return if (fail) ApiResult.Failure(ApiError.Network()) else ApiResult.Success(ProfileStatistics(1, 2, 3))
+                    return when {
+                        cacheOnly -> ApiResult.Failure(ApiError.Maintenance)
+                        fail -> ApiResult.Failure(ApiError.Network())
+                        else -> ApiResult.Success(ProfileStatistics(1, 2, 3))
+                    }
                 }
                 override suspend fun readPhotoMetadata(): ApiResult<ProfilePhotoMetadata> {
                     photoCalls++; onPhoto?.invoke()
-                    return if (fail) ApiResult.Failure(ApiError.Decode()) else ApiResult.Success(metadata)
+                    return when {
+                        cacheOnly -> ApiResult.Failure(ApiError.Maintenance)
+                        fail -> ApiResult.Failure(ApiError.Decode())
+                        else -> ApiResult.Success(metadata)
+                    }
                 }
             }
         }
@@ -351,5 +366,157 @@ class ProfileControllerTest {
         assertEquals(ProfileReadIssue.MALFORMED, controller.state.value.photoIssue)
         assertEquals(0, avatars.calls)
         controller.close()
+    }
+
+    @Test
+    fun cacheOnlyFirstReadReportsMaintenanceOnceAndStopsBeforeLaterEndpoints() = runTest {
+        val sessions = MutableStateFlow<Session?>(session())
+        val source = FakeProfiles(sessions); source.cacheOnly = true
+        val avatars = FakeAvatars(); val controller = ProfileController(source, sessions, avatars, this)
+        controller.refresh(); runCurrent()
+        assertEquals(1, source.fieldsCalls)
+        // Fields are not readable at all, so statistics/photo must not be asked: no invented reads.
+        assertEquals(0, source.statsCalls); assertEquals(0, source.photoCalls); assertEquals(0, avatars.calls)
+        val state = controller.state.value
+        assertNull(state.fields); assertNull(state.statistics)
+        assertEquals(ProfileReadIssue.MAINTENANCE, state.fieldsIssue)
+        assertEquals(ProfileReadIssue.MAINTENANCE, state.statisticsIssue)
+        assertEquals(ProfileReadIssue.MAINTENANCE, state.photoIssue)
+        assertEquals(ProfileAvatarState.Unrequested, state.avatar)
+        assertFalse(state.loading)
+        assertEquals(profileReadMessage(ProfileReadIssue.MAINTENANCE), AppText.Common.SCHOOL_CACHE_ONLY)
+        assertFalse(state.toString().contains("fixture-A"))
+        controller.close()
+    }
+
+    @Test
+    fun cacheOnlyRefreshKeepsOwnedFieldsStatsAndAvatarBytesInsteadOfBlankingTheProfile() = runTest {
+        val sessions = MutableStateFlow<Session?>(session())
+        val source = FakeProfiles(sessions).apply { metadata = resource }
+        val avatars = FakeAvatars(); val controller = ProfileController(source, sessions, avatars, this)
+        controller.refresh(); runCurrent()
+        val shown = assertIs<ProfileAvatarState.BytesReady>(controller.state.value.avatar).image
+        val original = shown.encoded.copyOf()
+        assertTrue(original.any { it != 0.toByte() })
+        source.cacheOnly = true
+        controller.refresh(); runCurrent()
+        // The blocked refresh must not blank what the owner could already read.
+        assertEquals("fixture-A", controller.state.value.fields?.name)
+        assertEquals(ProfileStatistics(1, 2, 3), controller.state.value.statistics)
+        assertEquals(ProfileReadIssue.MAINTENANCE, controller.state.value.fieldsIssue)
+        assertEquals(ProfileReadIssue.MAINTENANCE, controller.state.value.photoIssue)
+        assertSame(shown, assertIs<ProfileAvatarState.BytesReady>(controller.state.value.avatar).image)
+        assertContentEquals(original, shown.encoded)
+        assertEquals(1, avatars.calls)
+        assertFalse(controller.state.value.loading)
+        // Only an explicit later refresh can retry; the blocked one scheduled nothing.
+        runCurrent(); assertEquals(2, source.fieldsCalls); assertEquals(1, avatars.calls)
+        source.cacheOnly = false
+        controller.refresh(); runCurrent()
+        assertNull(controller.state.value.fieldsIssue); assertNull(controller.state.value.photoIssue)
+        assertEquals(2, avatars.calls)
+        assertTrue(shown.encoded.all { it == 0.toByte() })
+        controller.close()
+    }
+
+    @Test
+    fun cacheOnlyAvatarReadKeepsTheAlreadyShownBytesAndOnlyExplainsTheNotice() = runTest {
+        val sessions = MutableStateFlow<Session?>(session())
+        val source = FakeProfiles(sessions).apply { metadata = resource }
+        var blockAvatar = false
+        val shown = AvatarBytes(profilePngHeader(), 64, 64, AvatarFormat.PNG)
+        val avatars = object : AvatarSource {
+            override suspend fun load(resource: ProfilePhotoMetadata.Resource): AvatarLoadResult =
+                if (blockAvatar) AvatarLoadResult.Failed(AvatarIssue.MAINTENANCE) else AvatarLoadResult.Image(shown)
+        }
+        val controller = ProfileController(source, sessions, avatars, this)
+        controller.refresh(); runCurrent()
+        assertSame(shown, assertIs<ProfileAvatarState.BytesReady>(controller.state.value.avatar).image)
+        blockAvatar = true
+        controller.refresh(); runCurrent()
+        // Fields were fresh this time; only the photo leg was blocked, so only its bytes are retained.
+        assertNull(controller.state.value.fieldsIssue)
+        assertEquals(ProfileReadIssue.MAINTENANCE, controller.state.value.photoIssue)
+        assertSame(shown, assertIs<ProfileAvatarState.BytesReady>(controller.state.value.avatar).image)
+        assertTrue(shown.encoded.any { it != 0.toByte() })
+        assertEquals(AppText.Common.SCHOOL_CACHE_ONLY, profileReadMessage(ProfileReadIssue.MAINTENANCE))
+        assertFalse(controller.state.value.toString().contains("MAINTENANCE"))
+        controller.close()
+    }
+
+    @Test
+    fun cacheOnlyWithoutShownBytesStaysUnrequestedAndNeverFabricatesAnAvatar() = runTest {
+        val sessions = MutableStateFlow<Session?>(session())
+        val source = FakeProfiles(sessions).apply { metadata = resource }
+        val avatars = object : AvatarSource {
+            override suspend fun load(resource: ProfilePhotoMetadata.Resource) = AvatarLoadResult.Failed(AvatarIssue.MAINTENANCE)
+        }
+        val controller = ProfileController(source, sessions, avatars, this)
+        controller.refresh(); runCurrent()
+        assertEquals("fixture-A", controller.state.value.fields?.name)
+        assertEquals(ProfileAvatarState.Unrequested, controller.state.value.avatar)
+        assertEquals(ProfileReadIssue.MAINTENANCE, controller.state.value.photoIssue)
+        controller.close()
+    }
+
+    @Test
+    fun blockedRefreshStillHonorsCancellationSessionChangesAndDisposalOverRetainedValues() = runTest {
+        // 1. Cancel during a blocked refresh: retained state and its bytes must not survive.
+        val sessions = MutableStateFlow<Session?>(session())
+        val source = FakeProfiles(sessions).apply { metadata = resource }
+        val avatars = FakeAvatars(); val controller = ProfileController(source, sessions, avatars, this)
+        controller.refresh(); runCurrent()
+        val shown = assertIs<ProfileAvatarState.BytesReady>(controller.state.value.avatar).image
+        val gate = CompletableDeferred<Unit>(); source.fieldsGate = gate; source.cacheOnly = true
+        controller.refresh(); runCurrent()
+        controller.cancel(); runCurrent(); gate.complete(Unit); runCurrent()
+        assertTrue(controller.state.value.cancelled); assertNull(controller.state.value.fields)
+        assertNull(controller.state.value.fieldsIssue)
+        assertTrue(shown.encoded.all { it == 0.toByte() })
+        assertEquals(1, avatars.calls)
+
+        // 2. An owner change while blocked still retires everything, so no later epoch inherits it.
+        val other = MutableStateFlow<Session?>(session())
+        val otherSource = FakeProfiles(other).apply { metadata = resource }
+        val otherAvatars = FakeAvatars()
+        val second = ProfileController(otherSource, other, otherAvatars, this)
+        second.refresh(); runCurrent()
+        val stale = assertIs<ProfileAvatarState.BytesReady>(second.state.value.avatar).image
+        otherSource.cacheOnly = true
+        second.refresh(); runCurrent()
+        other.value = session("fixture-B", "fixture-token-B")
+        assertNull(second.visibleState().fields)
+        assertEquals(ProfileAvatarState.Unrequested, second.visibleState().avatar)
+        assertTrue(stale.encoded.all { it == 0.toByte() })
+        runCurrent(); assertNull(second.state.value.fields); assertNull(second.state.value.fieldsIssue)
+        second.close()
+
+        // 3. Close while bytes are retained from a blocked refresh releases them too.
+        val thirdSessions = MutableStateFlow<Session?>(session())
+        val thirdSource = FakeProfiles(thirdSessions).apply { metadata = resource }
+        val thirdAvatars = FakeAvatars()
+        val third = ProfileController(thirdSource, thirdSessions, thirdAvatars, this)
+        third.refresh(); runCurrent()
+        val kept = assertIs<ProfileAvatarState.BytesReady>(third.state.value.avatar).image
+        thirdSource.cacheOnly = true
+        third.refresh(); runCurrent()
+        assertSame(kept, assertIs<ProfileAvatarState.BytesReady>(third.state.value.avatar).image)
+        assertTrue(kept.encoded.any { it != 0.toByte() })
+        third.close()
+        assertTrue(kept.encoded.all { it == 0.toByte() })
+        assertNull(third.state.value.fields)
+        controller.close()
+    }
+
+    @Test
+    fun maintenanceIssueIsTypedAndNeverDegradesIntoTheGenericFailedCopy() = runTest {
+        for (issue in ProfileReadIssue.entries) {
+            val message = profileReadMessage(issue)
+            assertTrue(message.isNotBlank(), issue.name)
+            for (marker in listOf("fixture", "://", "null", "Exception")) assertFalse(message.contains(marker), issue.name)
+        }
+        assertNotEquals(profileReadMessage(ProfileReadIssue.FAILED), profileReadMessage(ProfileReadIssue.MAINTENANCE))
+        assertNotEquals(profileReadMessage(ProfileReadIssue.MALFORMED), profileReadMessage(ProfileReadIssue.MAINTENANCE))
+        assertNotEquals(profileReadMessage(ProfileReadIssue.AUTHENTICATION), profileReadMessage(ProfileReadIssue.MAINTENANCE))
     }
 }

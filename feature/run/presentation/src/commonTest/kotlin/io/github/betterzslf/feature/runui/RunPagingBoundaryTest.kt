@@ -88,8 +88,8 @@ class RunPagingBoundaryTest {
             AppText.Common.INVALID_SERVICE_RESPONSE_FORMAT,
             AppText.Common.OPERATION_UNSUCCESSFUL_TRY_AGAIN_LATER,
             AppText.Common.LOCAL_DATA_SAVE_FAILED,
+            AppText.Common.SCHOOL_CACHE_ONLY,
         )
-        assertEquals(8, RunReadIssue.entries.size)
         assertEquals(expected, RunReadIssue.entries.map(::runReadFailureText))
     }
 

@@ -62,7 +62,9 @@ fun ScheduleBindingPageContent(
             Text(AppText.Schedule.SECURITY_HINT, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         }
         display.runtimeMessage?.let { message ->
-            item("binding-runtime-message") { InfoBanner(message.text(), tone = UiTone.Warning) }
+            item("binding-runtime-message") {
+                InfoBanner(message.text(), tone = if (message == ScheduleBindingMessage.SERVICE_CLOSED) UiTone.Neutral else UiTone.Warning)
+            }
         }
         item("binding-status") {
             when {
@@ -70,7 +72,7 @@ fun ScheduleBindingPageContent(
                 display.saving -> ScheduleProgress(AppText.Common.SUBMITTING)
                 controls.canConfirm -> InfoBanner(AppText.Schedule.VERIFY_PASSED,
                     title = AppText.Schedule.accountLabel(display.verifiedLabel), tone = UiTone.Positive)
-                else -> InfoBanner(display.notice.text(), tone = display.notice.tone())
+                display.runtimeMessage != ScheduleBindingMessage.SERVICE_CLOSED -> InfoBanner(display.notice.text(), tone = display.notice.tone())
             }
         }
         item("binding-action") {

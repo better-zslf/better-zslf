@@ -41,6 +41,7 @@ kotlin {
             api(project(":core:logging"))
             api(project(":core:storage"))
             api(project(":core:network-session"))
+            implementation(project(":core:service-hours"))
             api(project(":design-system"))
             api(project(":feature:services:presentation"))
             implementation(project(":feature:services:ui"))

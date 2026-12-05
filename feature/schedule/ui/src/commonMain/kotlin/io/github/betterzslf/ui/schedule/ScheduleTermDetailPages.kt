@@ -34,7 +34,11 @@ public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
     Screen(AppText.Schedule.SELECT_TERM_WEEK, onBack) { padding -> PageList(padding) {
         if (state.owner == null) item("selector-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
         if (state.busy) item("selector-loading") { ScheduleProgress(AppText.Common.LOADING) }
-        state.message?.takeIf(String::isNotBlank)?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
+        if (state.serviceClosed) item("selector-service-closed") {
+            InfoBanner(if (state.snapshot == null && state.boundAccount != null) AppText.Schedule.CACHE_ONLY_NO_CACHE
+                else AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral)
+        }
+        state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
         item("selector-term-title") { SectionTitle(AppText.Schedule.TERMS) }
         // Ardot P40: terms are full-width pills in a wrapping row, the selected one filled primary.
         item("selector-terms") {

@@ -28,4 +28,6 @@ data class ScheduleState(
     val periods: List<SchedulePeriod> = defaultSchedulePeriods(),
     val sourceTermId: String? = null,
     val pendingReminderCourses: Int = 0,
+    /** A nightly skip is independent of any existing credential failure. */
+    val serviceClosed: Boolean = false,
 )

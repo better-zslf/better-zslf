@@ -74,7 +74,7 @@ class RunRuntimeTest {
             requests++; headers += request.headers[HttpHeaders.Authorization]
             respond("{\"code\":200,\"data\":{}}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
         })
-        val api = ApiClient(http, sessions, ApiConfig("https://fixture.invalid/app", "https://fixture.invalid", "https://fixture.invalid/files/"))
+        val api = ApiClient(http, sessions, ApiConfig("https://fixture.invalid/app", "https://fixture.invalid", "https://fixture.invalid/files/"), nowMillis = { 0L })
         val repository = RunRepository(api)
         val runtime = RunRuntime(scope, storage, repository, native, { now }, sessions.session, factory, sessions.revision)
         suspend fun start(sampling: Int = 10, confirmed: Boolean = true) = runtime.start(detail(), confirmed, sampling)

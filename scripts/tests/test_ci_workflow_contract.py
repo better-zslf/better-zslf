@@ -70,7 +70,7 @@ class PublicWorkflowWiringTests(unittest.TestCase):
     def test_all_public_modules_have_jvm_and_native_tasks_before_product_smoke(self):
         shell = (self.root / "scripts/ci-android.sh").read_text(encoding="utf-8")
         workflow = read_test_workflow()
-        modules = (":core:text", ":core:run-model", ":core:logging", ":core:network-session", ":core:storage", ":platform:storage", ":platform:location", ":design-system", ":feature:run:api",
+        modules = (":core:text", ":core:run-model", ":core:logging", ":core:network-session", ":core:service-hours", ":core:storage", ":platform:storage", ":platform:location", ":design-system", ":feature:run:api",
                    ":feature:run:domain", ":feature:run:data", ":feature:run:presentation", ":feature:run:ui", ":feature:run:runtime",
                    ":feature:services:presentation", ":feature:services:ui", ":platform-ui:readonly-map",
                    ":feature:schedule:api", ":feature:schedule:domain", ":feature:schedule:data", ":feature:schedule:runtime", ":feature:schedule:ui", ":platform:schedule-native",

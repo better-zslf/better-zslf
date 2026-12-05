@@ -114,6 +114,9 @@ private class AndroidArticleRenderer(private var onLoadState: ((HtmlPanelLoadSta
         settings.javaScriptEnabled = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        // Protocol documents render the fetched HTML locally. Do not let embedded images/media
+        // make independent requests via WebView, bypassing the campus transport's service hours.
+        settings.blockNetworkLoads = true
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

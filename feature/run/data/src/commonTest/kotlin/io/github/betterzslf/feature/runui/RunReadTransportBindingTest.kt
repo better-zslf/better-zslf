@@ -57,7 +57,7 @@ class RunReadTransportBindingTest {
         }
         val http = HttpClient(engine) { install(gate) }
         val sessions = SessionStore(MemoryKeyValueStore()).apply { save(runFixtureSession()) }
-        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"))
+        val api = ApiClient(http, sessions, ApiConfig(appBaseUrl = "https://app.fixture.invalid/app", runBaseUrl = "https://run.fixture.invalid"), nowMillis = { 0L })
         try {
             val transport = assertNotNull(RunReadTransport(api).boundToCurrentSession())
             val pending = async { transport.detail("fixture-errand", "owner", "fixture-schedule") }

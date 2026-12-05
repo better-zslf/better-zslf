@@ -62,7 +62,9 @@ internal fun ScheduleManagementPage(
                 }
             } }
             if (state.storageFailure) item("management-storage") { InfoBanner(AppText.Schedule.STORAGE_FAILURE, tone = UiTone.Warning) }
-            state.message?.takeIf(String::isNotBlank)?.let { message -> item("management-message") { InfoBanner(message, tone = UiTone.Warning) } }
+            if (state.serviceClosed) item("management-cache-only") { InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral) }
+            state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }
+                ?.let { message -> item("management-message") { InfoBanner(message, tone = UiTone.Warning) } }
             notice?.let { message -> item("management-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
             item("management-actions") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                 ArrowPreference(if (state.boundAccount == null) AppText.Schedule.BIND else AppText.Schedule.UPDATE_CREDENTIALS,

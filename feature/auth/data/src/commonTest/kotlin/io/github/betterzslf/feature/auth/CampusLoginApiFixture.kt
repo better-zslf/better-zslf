@@ -16,7 +16,7 @@ internal class CampusLoginApiFixture(engine: MockEngine) {
         appBaseUrl = "https://app.fixture.invalid/app",
         runBaseUrl = "https://run.fixture.invalid",
         filesBaseUrl = "https://files.fixture.invalid/userfiles/",
-    ))
+    ), nowMillis = { 0L })
     fun source(): CampusLoginSource = ApiCampusLoginSource.capture(api)
     fun close() { api.close(); http.close() }
 }

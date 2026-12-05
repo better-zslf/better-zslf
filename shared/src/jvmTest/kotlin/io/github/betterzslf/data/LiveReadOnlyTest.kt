@@ -131,6 +131,7 @@ class LiveReadOnlyTest {
         is ApiError.Decode -> "DECODE"
         is ApiError.Validation -> "VALIDATION"
         is ApiError.Storage -> "STORAGE"
+        ApiError.Maintenance -> "MAINTENANCE"
     }
 
     private fun JsonElement?.stringValue(): String? = (this as? JsonPrimitive)?.contentOrNull

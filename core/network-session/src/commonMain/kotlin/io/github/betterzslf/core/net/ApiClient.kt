@@ -3,6 +3,7 @@ package io.github.betterzslf.core.net
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.result.ApiError
 import io.github.betterzslf.core.result.ApiResult
+import io.github.betterzslf.core.servicehours.SchoolServiceHours
 import io.github.betterzslf.core.storage.RememberedCampusLogin
 import io.github.betterzslf.core.storage.SessionSnapshot
 import io.github.betterzslf.core.storage.SessionStore
@@ -11,6 +12,8 @@ import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.SendingRequest
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -35,6 +38,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlin.time.Clock
+
+private class CampusMaintenanceException : Exception()
 
 /**
  * One transport for the /app and /run families. No request/response logging is installed:
@@ -46,6 +52,7 @@ class ApiClient(
     private val sessionStore: SessionStore,
     val config: ApiConfig = ApiConfig(),
     private val json: Json = Json { ignoreUnknownKeys = true },
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val bindingAuthority = Any()
 
@@ -130,13 +137,22 @@ class ApiClient(
         attempt: ApiLoginAttempt, username: String, password: String, rememberLogin: Boolean = false,
     ): ApiLoginOutcome = executeLogin(attempt, username, password, rememberLogin, expectedOwner = null)
 
+    fun isCacheOnly(): Boolean = SchoolServiceHours.isCacheOnly(nowMillis())
+
     /** Restore a remembered campus login only when signed out. Never retry the failed API call. */
     suspend fun loginWithRememberedCredentials(): ApiLoginOutcome? {
+        if (isCacheOnly()) return if (sessionStore.session.value == null && sessionStore.remembersLogin.value) {
+            ApiLoginOutcome.Rejected(ApiLoginIssue.MAINTENANCE)
+        } else null
+        val snapshot = sessionStore.captureSnapshot()
         val saved = sessionStore.takeRememberedLogin() ?: return null
         val attempt = captureLoginAttempt()
         check(claimLoginAttempt(attempt))
         try {
             val outcome = executeLogin(attempt, saved.username, saved.password, rememberLogin = true, expectedOwner = saved.owner)
+            if (outcome == ApiLoginOutcome.Rejected(ApiLoginIssue.MAINTENANCE)) {
+                sessionStore.releaseUnsentAutoLogin(snapshot)
+            }
             if (outcome is ApiLoginOutcome.Rejected && outcome.issue in setOf(ApiLoginIssue.AUTHENTICATION, ApiLoginIssue.BUSINESS)) {
                 try {
                     sessionStore.forgetRejectedLogin(loginAuthority, attempt, saved)
@@ -199,6 +215,7 @@ class ApiClient(
     /** Known rejections stay Rejected; every uncertain upstream or local outcome stays Unknown. */
     private fun ApiError.toLoginOutcome(): ApiLoginOutcome = when (this) {
         is ApiError.Validation -> ApiLoginOutcome.Rejected(ApiLoginIssue.VALIDATION)
+        ApiError.Maintenance -> ApiLoginOutcome.Rejected(ApiLoginIssue.MAINTENANCE)
         is ApiError.Authentication -> ApiLoginOutcome.Rejected(ApiLoginIssue.AUTHENTICATION)
         is ApiError.Business -> ApiLoginOutcome.Rejected(ApiLoginIssue.BUSINESS)
         is ApiError.Timeout -> ApiLoginOutcome.Unknown(ApiLoginIssue.TIMEOUT)
@@ -212,6 +229,9 @@ class ApiClient(
         expectSuccess = false
         // Do not forward a bare token (or credential query) to a redirect destination.
         followRedirects = false
+        install(createClientPlugin("CampusServiceHours") {
+            on(SendingRequest) { _, _ -> if (isCacheOnly()) throw CampusMaintenanceException() }
+        })
         install(HttpTimeout) {
             requestTimeoutMillis = config.requestTimeoutMillis
             connectTimeoutMillis = config.connectTimeoutMillis
@@ -325,6 +345,7 @@ class ApiClient(
             // still owns the store-wide latest claim; a stale attempt stays local, zero requests.
             return ApiResult.Failure(ApiError.Authentication(AppText.Auth.OPERATION_SESSION_CHANGED_RECONFIRM_BEFORE_CONTINUING))
         }
+        if (isCacheOnly()) return ApiResult.Failure(ApiError.Maintenance)
         val token = when {
             endpoint.authentication == Authentication.NONE -> null
             expectedSession != null -> expectedSession.tokenFor(bindingAuthority)
@@ -369,6 +390,8 @@ class ApiClient(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: CampusMaintenanceException) {
+            ApiResult.Failure(ApiError.Maintenance)
         } catch (_: HttpRequestTimeoutException) {
             ApiResult.Failure(ApiError.Timeout())
         } catch (_: ConnectTimeoutException) {

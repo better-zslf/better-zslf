@@ -39,11 +39,14 @@ public fun ScheduleWidgetPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
                 when {
                     state.owner == null -> item("widget-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
                     state.boundAccount == null -> item("widget-unbound") { InfoBanner(AppText.Schedule.INTRO_BODY, tone = UiTone.Neutral) }
-                    source == null -> item("widget-unsynced") { InfoBanner(AppText.Schedule.NO_CACHE, tone = UiTone.Neutral) }
+                    source == null -> item("widget-unsynced") {
+                        InfoBanner(if (state.serviceClosed) AppText.Schedule.CACHE_ONLY_NO_CACHE else AppText.Schedule.NO_CACHE, tone = UiTone.Neutral)
+                    }
                     else -> {
                         item("widget-synced") { ScheduleSyncStamp(source.syncedAtMillis) }
-                        if (state.needsCredentials) item("widget-needs-login") { InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning) }
-                        state.message?.takeIf(String::isNotBlank)?.let { message -> item("widget-cached-error") { InfoBanner(message, title = AppText.Schedule.CACHE_RETAINED_HINT, tone = UiTone.Warning) } }
+                        if (state.needsCredentials && !state.serviceClosed) item("widget-needs-login") { InfoBanner(AppText.Schedule.CREDENTIALS_REQUIRED, tone = UiTone.Warning) }
+                        if (state.serviceClosed) item("widget-service-closed") { InfoBanner(AppText.Schedule.CACHE_ONLY, tone = UiTone.Neutral) }
+                        state.message?.takeIf { it.isNotBlank() && (!state.serviceClosed || it != AppText.Schedule.CREDENTIALS_REQUIRED) }?.let { message -> item("widget-cached-error") { InfoBanner(message, title = AppText.Schedule.CACHE_RETAINED_HINT, tone = UiTone.Warning) } }
                         if (!source.complete) item("widget-partial") { InfoBanner(AppText.Schedule.PARTIAL_HINT, tone = UiTone.Warning) }
                         if (pendingCount > 0) item("widget-pending") { InfoBanner(AppText.Schedule.pendingReminders(pendingCount), tone = UiTone.Warning) }
                         if (!mappedToday) item("widget-unmapped-today") { InfoBanner(AppText.Schedule.TODAY_UNMAPPED, tone = UiTone.Warning) }

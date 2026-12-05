@@ -1,10 +1,13 @@
 package io.github.betterzslf.feature.profile
 
+import io.github.betterzslf.core.servicehours.SchoolServiceHours
 import io.ktor.client.HttpClient
 import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.network.sockets.SocketTimeoutException
 import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.api.SendingRequest
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -13,20 +16,37 @@ import io.ktor.utils.io.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.time.Clock
+
+private class AvatarMaintenanceException : Exception()
 
 /**
  * Page-owned fresh PUBLIC client, never ApiClient. Only its engine is reused, without inherited
  * Auth, Cookies, DefaultRequest or Logging plugins. Construction does zero HTTP; no retries/disk.
+ *
+ * This client bypasses ApiClient, so it cannot inherit that transport's cache-only gate: every
+ * [load] asks [SchoolServiceHours] itself, and a closed school window returns a local
+ * [AvatarIssue.MAINTENANCE] with zero requests. [nowMillis] is injectable so fixtures stay pinned.
  */
-class AvatarByteRepository(private val owner: HttpClient) : AvatarSource {
+class AvatarByteRepository(
+    private val owner: HttpClient,
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+) : AvatarSource {
     private val closed = MutableStateFlow(false)
     private val client = HttpClient(owner.engine) {
         expectSuccess = false; followRedirects = false
+        install(createClientPlugin("AvatarServiceHours") {
+            on(SendingRequest) { _, _ ->
+                if (SchoolServiceHours.isCacheOnly(nowMillis())) throw AvatarMaintenanceException()
+            }
+        })
         install(HttpTimeout) { requestTimeoutMillis = 12_000; connectTimeoutMillis = 8_000; socketTimeoutMillis = 12_000 }
     }
     override suspend fun load(resource: ProfilePhotoMetadata.Resource): AvatarLoadResult {
         if (closed.value) return AvatarLoadResult.Failed(AvatarIssue.CLOSED)
         if (!AvatarImagePolicy.isAllowedUrl(resource.url)) return AvatarLoadResult.Failed(AvatarIssue.UNSUPPORTED_PATH)
+        // Rechecked per request: a long-lived page can cross the 23:00/06:00 boundary between loads.
+        if (SchoolServiceHours.isCacheOnly(nowMillis())) return AvatarLoadResult.Failed(AvatarIssue.MAINTENANCE)
         return try {
             client.prepareGet(resource.url) {
                 header(HttpHeaders.Accept, "image/png, image/jpeg")
@@ -59,6 +79,7 @@ class AvatarByteRepository(private val owner: HttpClient) : AvatarSource {
                 } finally { buffer.fill(0) }
             }
         } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: AvatarMaintenanceException) { AvatarLoadResult.Failed(AvatarIssue.MAINTENANCE) }
         catch (_: HttpRequestTimeoutException) { AvatarLoadResult.Failed(AvatarIssue.TIMEOUT) }
         catch (_: ConnectTimeoutException) { AvatarLoadResult.Failed(AvatarIssue.TIMEOUT) }
         catch (_: SocketTimeoutException) { AvatarLoadResult.Failed(AvatarIssue.TIMEOUT) }

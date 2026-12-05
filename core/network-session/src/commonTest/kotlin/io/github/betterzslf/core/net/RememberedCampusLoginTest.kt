@@ -24,6 +24,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 /**
  * The remembered campus login is one optional pair inside the existing single session record:
@@ -35,6 +36,37 @@ import kotlin.test.assertTrue
  * behaviour across a fresh SessionStore + ApiClient (a restart) is.
  */
 class RememberedCampusLoginTest {
+    @Test
+    fun skippedRestoresDoNotConsumeTheAutomaticAttemptOrForgetThePair() = runTest {
+        val closes = Instant.parse("2026-12-05T15:00:00Z").toEpochMilliseconds()
+        val reopens = Instant.parse("2026-12-05T22:00:00Z").toEpochMilliseconds()
+        for (crossesCutoff in listOf(false, true)) {
+            val storage = rememberedSignedOutStorage()
+            val saved = storage.get(SessionStore.STORAGE_KEY)
+            var now = closes
+            var reads = 0
+            var requests = 0
+            val rig = RememberedRig(MockEngine { requests++; respond(loginBody(TOKEN)) }, storage, nowMillis = {
+                // Simulate entering before 23:00, then reaching the Ktor send hook at the cutoff.
+                if (crossesCutoff && reads++ < 2) closes - 1 else now
+            })
+            try {
+                repeat(2) {
+                    assertEquals(ApiLoginOutcome.Rejected(ApiLoginIssue.MAINTENANCE), rig.api.loginWithRememberedCredentials())
+                }
+                assertEquals(0, requests)
+                assertEquals(saved, storage.get(SessionStore.STORAGE_KEY))
+                assertNull(rig.sessions.session.value)
+                assertTrue(rig.sessions.remembersLogin.value)
+                now = reopens
+                assertEquals(ApiLoginOutcome.Accepted, rig.api.loginWithRememberedCredentials())
+                assertEquals(1, requests)
+                assertEquals(TOKEN, rig.sessions.session.value?.token)
+                assertEquals(ACADEMIC_VALUE, storage.get(ACADEMIC_KEY))
+            } finally { rig.close() }
+        }
+    }
+
     @Test
     fun aRememberedPairIsWrittenOnlyAfterAnAcceptedLoginAndSharesTheSessionRecord() = runTest {
         var requests = 0
@@ -576,14 +608,15 @@ private class RememberedRig(
     engine: MockEngine,
     val storage: KeyValueStore,
     peerEngine: MockEngine? = null,
+    nowMillis: () -> Long = { 0L },
 ) {
     private val http = HttpClient(engine)
     private val peerHttp = peerEngine?.let { HttpClient(it) }
     val sessions = SessionStore(storage)
-    val api = ApiClient(http, sessions, rememberedApiConfig())
+    val api = ApiClient(http, sessions, rememberedApiConfig(), nowMillis = nowMillis)
 
     /** A second client over the same store; MockEngine serializes, so it needs its own engine. */
-    val peer: ApiClient = peerHttp?.let { ApiClient(it, sessions, rememberedApiConfig()) } ?: api
+    val peer: ApiClient = peerHttp?.let { ApiClient(it, sessions, rememberedApiConfig(), nowMillis = nowMillis) } ?: api
 
     /** A manual remembering submit, the only way a pair is ever written. */
     suspend fun rememberOnce(token: String) {

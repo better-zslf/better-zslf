@@ -2,6 +2,7 @@ package io.github.betterzslf.feature.schedule.runtime
 
 import io.github.betterzslf.core.storage.KeyValueStore
 import io.github.betterzslf.core.storage.MemoryKeyValueStore
+import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
 import io.github.betterzslf.platform.*
 import kotlin.test.*
@@ -24,6 +25,10 @@ class ScheduleRuntimeTest {
         var fetchCalls = 0
         var termCalls = 0
         var authFailure = false
+        /** Simulates the academic service being closed for the night at authenticate time. */
+        var authMaintenance = false
+        /** Simulates the window closing between the authentication and the timetable read. */
+        var fetchMaintenance = false
         var fetchFailure: Exception? = null
         var expireNext = false
         var authGate: CompletableDeferred<Unit>? = null
@@ -33,6 +38,7 @@ class ScheduleRuntimeTest {
             override suspend fun authenticate(account: String, password: String): AcademicIdentity {
                 authCalls++
                 authGate?.await()
+                if (authMaintenance) throw AcademicMaintenanceException()
                 if (authFailure) throw AcademicAuthenticationException()
                 return AcademicIdentity(account)
             }
@@ -41,6 +47,7 @@ class ScheduleRuntimeTest {
                 fetchCalls++
                 val gate = fetchGate
                 if (ignoreCancellation) withContext(NonCancellable) { gate?.await() } else gate?.await()
+                if (fetchMaintenance) throw AcademicMaintenanceException()
                 if (expireNext) { expireNext = false; throw AcademicSessionExpiredException() }
                 fetchFailure?.let { throw it }
                 return snapshot(term)
@@ -162,7 +169,10 @@ class ScheduleRuntimeTest {
     @Test fun automaticDailyAttemptSurvivesRestartAndUsesSchoolMidnight() = runTest {
         val store = Store()
         val backend = Backend(listOf(term), ::snapshot)
-        var now = millis("2026-10-29T15:59:00Z")
+        // 10:00 school time on two consecutive days. Both instants are outside the nightly closed
+        // window, so this case measures only the per-school-day attempt ledger; the window itself
+        // has its own cases below.
+        var now = millis("2026-10-29T02:00:00Z")
         var runtime = runtime(backend, store, now = { now })
         runtime.setOwner("owner-a")
         bind(runtime)
@@ -176,7 +186,7 @@ class ScheduleRuntimeTest {
         assertFalse(runtime.state.value.showBindingPrompt)
         runtime.onForeground()
         assertEquals(firstDayCalls, backend.fetchCalls)
-        now = millis("2026-10-29T16:01:00Z") // Oct 30 in school timezone, still Oct 29 UTC.
+        now = millis("2026-10-30T02:00:00Z") // The next school day, 10:00 local again.
         runtime.onForeground()
         assertEquals(firstDayCalls + 1, backend.fetchCalls)
         runtime.close()
@@ -727,6 +737,305 @@ class ScheduleRuntimeTest {
         assertFalse(runtime.state.value.busy)
         assertNotNull(runtime.state.value.snapshot)
         assertNotNull(runtime.state.value.message)
+        runtime.close()
+    }
+}
+
+/**
+ * The nightly closed window (23:00–06:00 UTC+8) as the runtime sees it.
+ *
+ * The policy contract these cases pin: a closed window is not a credential problem, so it must
+ * (a) never set `needsCredentials`, (b) never overwrite or drop the healthy cache, (c) still publish
+ * that cache to the native side, and (d) not spend the day's single automatic attempt — including
+ * when the window closes after the attempt marker was already written.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScheduleRuntimeServiceHoursTest {
+    private val term = ScheduleTerm("2026-2027-1", "合成学期", true)
+    private fun snapshot(term: ScheduleTerm = this.term) = ScheduleSnapshot(term,
+        listOf(ScheduleCourse("fixture-course", "合成课程", dayOfWeek = 4, periods = listOf(1, 2), weeks = listOf(1))),
+        weekMondays = mapOf(1 to "2026-10-26"))
+    private fun millis(value: String) = Instant.parse(value).toEpochMilliseconds()
+    /** 10:00 school time: open. */
+    private val daytime = millis("2026-12-05T02:00:00Z")
+    /** 23:30 school time: closed. */
+    private val night = millis("2026-12-05T15:30:00Z")
+    /** 05:59:59.999 school time: still closed, the last instant of the window. */
+    private val justBeforeSix = millis("2026-12-05T21:59:59.999Z")
+    /** 06:00 school time: open again. */
+    private val six = millis("2026-12-05T22:00:00Z")
+
+    private class Backend(var terms: List<ScheduleTerm>, var snapshot: (ScheduleTerm) -> ScheduleSnapshot) {
+        var authCalls = 0
+        var fetchCalls = 0
+        var authMaintenance = false
+        var fetchMaintenance = false
+        var fetchFailure: Exception? = null
+        fun source() = object : AcademicSource {
+            override suspend fun authenticate(account: String, password: String): AcademicIdentity {
+                authCalls++
+                if (authMaintenance) throw AcademicMaintenanceException()
+                return AcademicIdentity(account)
+            }
+            override suspend fun terms(): List<ScheduleTerm> = terms
+            override suspend fun fetch(term: ScheduleTerm): ScheduleSnapshot {
+                fetchCalls++
+                if (fetchMaintenance) throw AcademicMaintenanceException()
+                fetchFailure?.let { throw it }
+                return snapshot(term)
+            }
+            override fun close() = Unit
+        }
+    }
+    private class Native : ScheduleNativeBridge {
+        override val supported = true
+        override val capabilities = MutableStateFlow(ScheduleNativeCapabilities(supported = true))
+        override val openRequests = MutableStateFlow<ScheduleNativeOpenRequest?>(null)
+        var lease: String? = null
+        val publications = mutableListOf<ScheduleNativePublication>()
+        override fun refreshCapabilities() = Unit
+        override fun requestNotificationPermission() = true
+        override fun openNotificationSettings() = true
+        override fun openExactAlarmSettings() = true
+        override fun openBatteryOptimizationSettings() = true
+        override fun openPromotedNotificationSettings() = true
+        override fun requestPinWidget(kind: ScheduleWidgetKind) = true
+        override fun publish(publication: ScheduleNativePublication): Boolean {
+            if (publication.ownerRevision != lease) return false
+            publications += publication
+            return true
+        }
+        override fun clear(status: ScheduleNativeStatus, ownerRevision: String?) { lease = ownerRevision }
+        override fun consumeOpenRequest() { openRequests.value = null }
+        override fun close() = Unit
+    }
+    private fun TestScope.runtime(backend: Backend, store: KeyValueStore = MemoryKeyValueStore(),
+        native: Native = Native(), now: () -> Long = { daytime }) =
+        ScheduleRuntime(backgroundScope, store, backend::source, native, now)
+
+    private suspend fun bind(runtime: ScheduleRuntime) {
+        assertTrue(runtime.verifyBinding("academic-fixture", "fixture-password"))
+        assertTrue(runtime.confirmBinding())
+    }
+
+    @Test fun foregroundInTheWindowPublishesTheCacheWithoutAnyVerificationOrSync() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val store = MemoryKeyValueStore()
+        val native = Native()
+        var clock = daytime
+        val runtime = runtime(backend, store, native) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        clock = night
+        val fetches = backend.fetchCalls
+        val auths = backend.authCalls
+        runtime.onForeground()
+        assertEquals(fetches, backend.fetchCalls, "No timetable read may start inside the window")
+        assertEquals(auths, backend.authCalls, "No login may start inside the window")
+        // The cached timetable is still delivered, and the state explains why it is the cached one.
+        assertEquals(ScheduleNativeStatus.CACHED, native.publications.last().status)
+        assertNotNull(runtime.state.value.snapshot)
+        assertTrue(runtime.state.value.serviceClosed)
+        assertFalse(runtime.state.value.needsCredentials)
+        assertNull(runtime.state.value.message)
+        runtime.close()
+    }
+
+    @Test fun theWindowDoesNotSpendTheDailyAttemptSoTheDayStillSyncsAfterSix() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val store = MemoryKeyValueStore()
+        var clock = daytime
+        val runtime = runtime(backend, store) { clock }
+        // Binding itself starts no automatic sync, so the ledger is still empty when night falls.
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        assertEquals(emptyMap<String, String>(), SchedulePersistence(store).peek()?.dailyAttempts.orEmpty())
+        val fetches = backend.fetchCalls
+        clock = night
+        repeat(3) { runtime.onForeground() }
+        assertEquals(fetches, backend.fetchCalls, "No sync may start inside the window")
+        // The guarantee: a closed window writes no attempt marker at all, so nothing is consumed.
+        assertEquals(emptyMap<String, String>(), SchedulePersistence(store).peek()?.dailyAttempts.orEmpty(),
+            "A closed window must not record an attempt")
+        // Reopening serves the timetable again.
+        clock = six
+        runtime.onForeground()
+        assertEquals(fetches + 1, backend.fetchCalls)
+        assertFalse(runtime.state.value.serviceClosed)
+        runtime.close()
+    }
+
+    @Test fun theLastInstantOfTheWindowIsStillClosedAndTheFirstOpenInstantSyncs() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        var clock = daytime
+        val runtime = runtime(backend) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val fetches = backend.fetchCalls
+        clock = justBeforeSix
+        runtime.onForeground()
+        assertEquals(fetches, backend.fetchCalls)
+        assertTrue(runtime.state.value.serviceClosed)
+        clock = six
+        runtime.onForeground()
+        assertEquals(fetches + 1, backend.fetchCalls)
+        runtime.close()
+    }
+
+    @Test fun aWindowThatClosesMidFlightLeavesNoCredentialErrorAndKeepsTheCache() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val native = Native()
+        var clock = daytime
+        val runtime = runtime(backend, native = native) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val healthy = runtime.state.value.snapshot
+        assertNotNull(healthy)
+        // The call passes the runtime's own open check at 10:00, so the attempt is really made;
+        // the source then refuses it with the window (the service shut while the call was in flight).
+        backend.fetchMaintenance = true
+        runtime.refresh()
+        assertEquals(healthy, runtime.state.value.snapshot, "The healthy cache must survive the refusal")
+        assertFalse(runtime.state.value.needsCredentials, "A closed window is never a credential problem")
+        assertTrue(runtime.state.value.serviceClosed)
+        assertNotEquals(AppText.Schedule.CREDENTIALS_REQUIRED, runtime.state.value.message)
+        assertNull(runtime.state.value.message)
+        assertEquals(healthy, native.publications.last().snapshot)
+        assertEquals(ScheduleNativeStatus.CACHED, native.publications.last().status)
+        runtime.close()
+    }
+
+    @Test fun aWindowThatClosesBeforeTheCallStartsNeverReachesTheSource() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val native = Native()
+        var clock = daytime
+        val runtime = runtime(backend, native = native) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val healthy = runtime.state.value.snapshot
+        clock = night
+        val fetches = backend.fetchCalls
+        runtime.refresh()
+        // Refused locally: the runtime's own check fires before any source call, and the cache is
+        // still what the native side shows.
+        assertEquals(fetches, backend.fetchCalls)
+        assertEquals(healthy, runtime.state.value.snapshot)
+        assertTrue(runtime.state.value.serviceClosed)
+        assertFalse(runtime.state.value.needsCredentials)
+        assertEquals(healthy, native.publications.last().snapshot)
+        runtime.close()
+    }
+
+    @Test fun aMidFlightRefusalLeavesNoDailyAttemptRecordedForThatTerm() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val store = MemoryKeyValueStore()
+        var clock = daytime
+        val runtime = runtime(backend, store) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val fetches = backend.fetchCalls
+        // The foreground check passes at 10:00 and today's attempt marker is written; the service
+        // then refuses the read with the window, i.e. it shut after the marker. Nothing was sent.
+        backend.fetchMaintenance = true
+        runtime.onForeground()
+        assertEquals(fetches + 1, backend.fetchCalls, "The attempt was made and refused by the window")
+        assertTrue(runtime.state.value.serviceClosed)
+        // The ledger must not claim an attempt that never reached the service: on a real failure it
+        // deliberately stays (that is what stops a resume loop), on a closed window it does not.
+        val ledger = SchedulePersistence(store).peek()?.dailyAttempts.orEmpty()
+        assertTrue(ledger.isEmpty(), "A window refusal must not consume the day's attempt")
+        backend.fetchMaintenance = false
+        runtime.onForeground()
+        assertEquals(fetches + 2, backend.fetchCalls)
+        assertEquals(1, backend.authCalls, "Maintenance did not expire the working session")
+        runtime.close()
+    }
+
+    @Test fun aRealFailureStillKeepsItsDailyAttemptSoResumeCannotLoop() = runTest {
+        // The counterpart guard: only the window is refunded; an ordinary failure still costs the day.
+        val backend = Backend(listOf(term), ::snapshot)
+        val store = MemoryKeyValueStore()
+        val runtime = runtime(backend, store) { daytime }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        backend.fetchFailure = AcademicNetworkException()
+        runtime.onForeground()
+        val calls = backend.fetchCalls
+        runtime.onForeground()
+        assertEquals(calls, backend.fetchCalls, "An ordinary failure must not be retried automatically")
+        assertNotEquals(emptyMap<String, String>(), SchedulePersistence(store).peek()?.dailyAttempts.orEmpty())
+        runtime.close()
+    }
+
+    @Test fun verificationInTheWindowKeepsThePreviousBindingAndNeverSaysTheInputWasWrong() = runTest {
+        val store = MemoryKeyValueStore()
+        val backend = Backend(listOf(term), ::snapshot)
+        var clock = daytime
+        var runtime = runtime(backend, store) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val boundAccount = runtime.state.value.boundAccount
+        runtime.close()
+
+        clock = night
+        runtime = runtime(backend, store) { clock }
+        runtime.setOwner("owner-a")
+        val auths = backend.authCalls
+        assertFalse(runtime.verifyBinding("other-fixture", "other-fixture-password"))
+        // Refused before any authentication: a test-connection tap after 23:00 costs nothing and
+        // never runs the credential check.
+        assertEquals(auths, backend.authCalls)
+        assertTrue(runtime.state.value.serviceClosed)
+        assertFalse(runtime.state.value.needsCredentials)
+        assertNull(runtime.state.value.message)
+        assertNotEquals(AppText.Schedule.VERIFY_FAILED, runtime.state.value.message)
+        // The committed binding is untouched and still readable from the cache.
+        assertEquals(boundAccount, runtime.state.value.boundAccount)
+        assertEquals("fixture-course", runtime.state.value.snapshot?.courses?.single()?.id)
+        assertFalse(runtime.confirmBinding())
+        runtime.close()
+    }
+
+    @Test fun aVerificationRefusedByTheWindowAfterTheCallStartedStillKeepsTheBinding() = runTest {
+        // The runtime's own check passes at 10:00; the source then reports the window, which is the
+        // genuinely "mid-flight" case for a test connection.
+        val store = MemoryKeyValueStore()
+        val backend = Backend(listOf(term), ::snapshot)
+        var clock = daytime
+        var runtime = runtime(backend, store) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val boundAccount = runtime.state.value.boundAccount
+        runtime.close()
+
+        runtime = runtime(backend, store) { clock }
+        runtime.setOwner("owner-a")
+        backend.authMaintenance = true
+        assertFalse(runtime.verifyBinding("other-fixture", "other-fixture-password"))
+        assertTrue(backend.authCalls > 0)
+        assertTrue(runtime.state.value.serviceClosed)
+        assertFalse(runtime.state.value.needsCredentials)
+        assertNull(runtime.state.value.message)
+        assertEquals(boundAccount, runtime.state.value.boundAccount)
+        runtime.close()
+    }
+
+    @Test fun aWindowRefusalNeverErasesTheNativePublicationOfTheHealthyTerm() = runTest {
+        val backend = Backend(listOf(term), ::snapshot)
+        val native = Native()
+        var clock = daytime
+        val runtime = runtime(backend, native = native) { clock }
+        runtime.setOwner("owner-a")
+        bind(runtime)
+        val ready = native.publications.last()
+        assertEquals(ScheduleNativeStatus.READY, ready.status)
+        clock = night
+        backend.authMaintenance = true
+        runtime.refresh()
+        // Republished as CACHED, carrying exactly the same timetable and source term.
+        val cached = native.publications.last()
+        assertEquals(ScheduleNativeStatus.CACHED, cached.status)
+        assertEquals(ready.snapshot, cached.snapshot)
         runtime.close()
     }
 }

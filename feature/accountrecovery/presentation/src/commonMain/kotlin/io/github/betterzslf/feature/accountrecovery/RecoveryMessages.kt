@@ -24,4 +24,5 @@ internal fun recoveryError(issue: RecoveryIssue): String = when (issue) {
     RecoveryIssue.HTTP -> AppText.Recovery.SERVICE_FAILED_RESULT_UNCONFIRMED
     RecoveryIssue.DECODE -> AppText.Recovery.SERVICE_RESPONSE_STRUCTURE_UNCONFIRMED
     RecoveryIssue.STORAGE -> AppText.Recovery.LOCAL_STATE_PROCESSING_FAILED
+    RecoveryIssue.MAINTENANCE -> AppText.Common.SCHOOL_CACHE_ONLY
 }

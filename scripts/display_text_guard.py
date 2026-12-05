@@ -10,7 +10,7 @@ Public generator API (Kotlin entry point remains unchanged):
 Scope: commonMain package ui/core/feature/data/platform/edition/**/*.kt, App.kt and
 optional AppGraph.kt; shared/src/{androidMain,iosMain,jvmMain}/kotlin/**/*.kt,
 androidApp/src/main/kotlin/**/*.kt and iosApp/Sources/**/*.swift. The V2 modules
-core/text, core/run-model, core/logging, core/network-session, design-system, feature/run/api,
+core/text, core/run-model, core/logging, core/network-session, core/service-hours, design-system, feature/run/api,
 feature/services/{presentation,ui}, platform-ui/readonly-map and the extracted
 schedule/{api,domain,data}, home/{presentation,ui}, update/{domain,data,presentation,ui}
 require commonMain/kotlin and also scan additional src/*Main/kotlin production
@@ -57,7 +57,7 @@ KOTLIN_BASE = "shared/src/commonMain/kotlin/io/github/betterzslf/"
 UI_PREFIX = KOTLIN_BASE + "ui/"
 APP_PATH = KOTLIN_BASE + "App.kt"
 APP_GRAPH_PATH = KOTLIN_BASE + "AppGraph.kt"
-MODULE_ROOTS = ("core/text", "core/run-model", "core/logging", "core/network-session", "core/storage", "platform/storage", "design-system", "feature/run/api", "feature/run/domain", "feature/run/data", "feature/run/presentation", "feature/run/ui",
+MODULE_ROOTS = ("core/text", "core/run-model", "core/logging", "core/network-session", "core/service-hours", "core/storage", "platform/storage", "design-system", "feature/run/api", "feature/run/domain", "feature/run/data", "feature/run/presentation", "feature/run/ui",
                 "feature/services/presentation", "feature/services/ui", "platform-ui/readonly-map",
                 "feature/schedule/api", "feature/schedule/domain", "feature/schedule/data", "feature/schedule/ui",
                 "feature/home/presentation", "feature/home/ui", "feature/update/domain",

@@ -13,6 +13,8 @@ import io.github.betterzslf.Route
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.content.*
 import io.github.betterzslf.platform.HtmlPanel
+import io.github.betterzslf.platform.PlatformServices
+import io.github.betterzslf.platform.supportsHtmlPanelImages
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.InfoBanner
@@ -36,7 +38,7 @@ fun ContentPage(graph: AppGraph, page: Route.Page, onOpen: (Route) -> Unit, onBa
     val source = remember(graph) { RepositoryContentSource(graph.repositories.content) }
     // Dispose the page-scoped controller on an account change.
     key(owner, page) {
-        if (page.kind == "document") DocumentPage(source, page, onBack)
+        if (page.kind == "document") DocumentPage(source, page, graph.platform, onBack)
         else Screen(page.title.ifBlank { AppText.Content.CONTENT_TITLE }, onBack) { padding ->
             LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding),
                 contentPadding = pageContentPadding(padding, LocalLayoutDirection.current)) {
@@ -47,10 +49,20 @@ fun ContentPage(graph: AppGraph, page: Route.Page, onOpen: (Route) -> Unit, onBa
 }
 
 @Composable
-private fun DocumentPage(source: ContentSource, page: Route.Page, back: () -> Unit) {
+private fun DocumentPage(source: ContentSource, page: Route.Page, platform: PlatformServices, back: () -> Unit) {
     val controller = remember(source, page) { ArticleController(source, page.id) }
     val state by controller.state.collectAsState()
     val scope = rememberCoroutineScope()
+    // One bounded, credential-free loader per open document. The factory runs once, and the page
+    // closes the client it created, so no engine outlives the document it served.
+    val images = remember(platform) { if (supportsHtmlPanelImages) DocumentImageLoader(platform.httpClient()) else null }
+    DisposableEffect(images) { onDispose { images?.close() } }
+    val body = state.detail?.html.orEmpty()
+    // Keep resolved images in the page's session even if the lazy list disposes the renderer.
+    val imageSession = remember(body) { DocumentBodySession(body) }
+    DisposableEffect(imageSession) { onDispose { imageSession.cancel() } }
+    // An identical completed read can retry missing daytime images without discarding the display copy.
+    LaunchedEffect(imageSession, images, state.revision) { if (images != null) imageSession.resolve(this, images::resolve) }
     val refresh: () -> Unit = { if (!state.loading) scope.launch { controller.load() } }
     LaunchedEffect(controller) { controller.load() }
     Screen(page.title.ifBlank { page.id }, back, actions = {
@@ -62,7 +74,9 @@ private fun DocumentPage(source: ContentSource, page: Route.Page, back: () -> Un
                 contentPadding = pageContentPadding(padding, LocalLayoutDirection.current),
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 if (state.loading && state.detail == null) item { LoadingItem() }
-                state.error?.let { error -> item { ContentError(AppText.Common.LOAD_FAILED, error.message, refresh) } }
+                state.error?.let { error ->
+                    item { ContentError(contentFailureTitle(error), error.message, contentFailureIsExpected(error), refresh) }
+                }
                 state.detail?.let { detail ->
                     item {
                         Text(detail.title.ifBlank { page.title.ifBlank { AppText.Common.UNTITLED } },
@@ -76,7 +90,7 @@ private fun DocumentPage(source: ContentSource, page: Route.Page, back: () -> Un
                         // The document body is the server response; never substitute design sample text.
                         if (detail.html.isBlank()) EmptyCard(AppText.Content.NO_BODY_CONTENT)
                         else AppCard(Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
-                            HtmlPanel(detail.html, Modifier.fillMaxWidth().height(580.dp))
+                            HtmlPanel(imageSession.html, Modifier.fillMaxWidth().height(580.dp))
                         }
                     }
                 }
@@ -86,9 +100,10 @@ private fun DocumentPage(source: ContentSource, page: Route.Page, back: () -> Un
 }
 
 @Composable
-private fun ContentError(title: String, message: String, retry: () -> Unit) {
+private fun ContentError(title: String, message: String, expected: Boolean, retry: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        InfoBanner(message, title, UiTone.Warning)
+        // A closed school window is information, not a failure: the neutral tone says so.
+        InfoBanner(message, title, if (expected) UiTone.Neutral else UiTone.Warning)
         TextButton(AppText.Common.RETRY, onClick = retry)
     }
 }

@@ -88,6 +88,8 @@ actual fun PlatformAppearance(dark: Boolean?) {
     }
 }
 
+internal actual val supportsHtmlPanelImages: Boolean = true
+
 @Composable
 actual fun HtmlPanel(html: String, modifier: Modifier, onLoadState: (HtmlPanelLoadState) -> Unit) {
     // Changing HTML owns a new native document. A common retry also remounts this whole key group.
@@ -120,7 +122,8 @@ private class AndroidArticleRenderer(private var onLoadState: ((HtmlPanelLoadSta
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (owns(view) && request.isForMainFrame && request.url.scheme == "https") {
+                // Only an intentional link tap may leave the offline viewer, never a document redirect.
+                if (owns(view) && request.isForMainFrame && request.hasGesture() && request.method == "GET" && request.url.scheme == "https") {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                 }
                 return true

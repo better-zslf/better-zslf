@@ -122,7 +122,7 @@ ALLOWED_PROJECTS = {
     ":feature:profile:data": frozenset({":feature:profile:domain", ":core:network-session", ":core:service-hours", ":core:text"}),
     ":feature:profile:presentation": frozenset({":feature:profile:domain", ":core:network-session", ":core:text"}),
     ":feature:content:domain": frozenset({":core:network-session", ":core:text"}),
-    ":feature:content:data": frozenset({":feature:content:domain", ":core:network-session"}),
+    ":feature:content:data": frozenset({":feature:content:domain", ":core:network-session", ":core:service-hours"}),
     ":feature:content:presentation": frozenset({":feature:content:domain", ":core:network-session", ":core:text"}),
     ":platform:updates": frozenset({":feature:update:domain", ":core:text"}),
     ":platform:schedule-native": frozenset({":feature:schedule:domain", ":core:text", ":platform:storage"}),
@@ -1599,8 +1599,8 @@ class _Guard:
                     self.issue("forbidden_library_dependency", path, "Profile/content domains keep only the reviewed serialization library", source, token.start)
                 if module == ":feature:profile:data" and not projects and spelling not in ("libs...ktor...core", "libs...serialization...json"):
                     self.issue("forbidden_library_dependency", path, "Profile data keeps only the reviewed transport/serialization libraries", source, token.start)
-                if module == ":feature:content:data" and not projects:
-                    self.issue("forbidden_library_dependency", path, "Content data owns no reviewed libraries beyond project dependencies", source, token.start)
+                if module == ":feature:content:data" and not projects and spelling not in ("libs...ktor...core", "libs...coroutines...core", "libs...ksoup"):
+                    self.issue("forbidden_library_dependency", path, "Content data permits only the reviewed image transport and document parsing libraries", source, token.start)
                 if module == ":feature:profile:presentation" and not projects and spelling != "libs...coroutines...core":
                     self.issue("forbidden_library_dependency", path, "Profile presentation keeps only the reviewed coroutines library", source, token.start)
                 if module == ":feature:content:presentation" and not projects and spelling not in ("libs...coroutines...core", "libs...serialization...json"):

@@ -31,6 +31,8 @@ actual fun createPlatformServices(): PlatformServices = object : PlatformService
 @Composable
 actual fun PlatformAppearance(dark: Boolean?) = Unit
 
+internal actual val supportsHtmlPanelImages: Boolean = false
+
 @Composable
 actual fun HtmlPanel(html: String, modifier: Modifier, onLoadState: (HtmlPanelLoadState) -> Unit) {
     Text(html, modifier = modifier)

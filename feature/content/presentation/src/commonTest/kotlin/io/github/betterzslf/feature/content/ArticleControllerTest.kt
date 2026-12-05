@@ -47,4 +47,32 @@ class ArticleControllerTest {
         assertNull(controller.state.value.detail)
         assertIs<io.github.betterzslf.core.result.ApiError.Decode>(controller.state.value.error)
     }
+
+    @Test
+    fun onlyACompletedReadAdvancesTheRevisionSoARefreshCanRetryTheBody() = runTest {
+        // The page keys its image pass on (html, revision): identical HTML from a second read must
+        // still start a fresh pass, because the first one may have been refused by the school window.
+        var reads = 0
+        var failing = false
+        val controller = ArticleController(object : ContentSource {
+            override suspend fun document(name: String): ApiResult<JsonElement> {
+                reads++
+                return if (failing) ApiResult.Failure(io.github.betterzslf.core.result.ApiError.Maintenance)
+                else ApiResult.Success(documentData())
+            }
+        }, "用户协议")
+        assertEquals(0, controller.state.value.revision)
+        controller.load()
+        assertEquals(1, controller.state.value.revision)
+        // A second identical read still advances it: same bytes, new response.
+        controller.load()
+        assertEquals(2, controller.state.value.revision)
+        assertEquals("<p>fixture</p>", controller.state.value.detail?.html)
+        // A refused read does not: the retained body keeps the revision it was resolved under.
+        failing = true
+        controller.load()
+        assertIs<io.github.betterzslf.core.result.ApiError.Maintenance>(controller.state.value.error)
+        assertEquals(2, controller.state.value.revision)
+        assertEquals(3, reads)
+    }
 }

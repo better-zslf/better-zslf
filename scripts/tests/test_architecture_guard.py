@@ -96,7 +96,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write("feature/profile/data/build.gradle.kts", self.build('api(project(":feature:profile:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:service-hours"))\nimplementation(project(":core:text"))\nimplementation(libs.ktor.core)\nimplementation(libs.serialization.json)'))
         self.write("feature/profile/presentation/build.gradle.kts", self.build('api(project(":feature:profile:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.coroutines.core)'))
         self.write("feature/content/domain/build.gradle.kts", self.build('implementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.serialization.json)'))
-        self.write("feature/content/data/build.gradle.kts", self.build('api(project(":feature:content:domain"))\nimplementation(project(":core:network-session"))'))
+        self.write("feature/content/data/build.gradle.kts", self.build('api(project(":feature:content:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:service-hours"))\nimplementation(libs.ktor.core)\nimplementation(libs.coroutines.core)\nimplementation(libs.ksoup)'))
         self.write("feature/content/presentation/build.gradle.kts", self.build('api(project(":feature:content:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.coroutines.core)\nimplementation(libs.serialization.json)'))
         self.write("feature/services/presentation/build.gradle.kts", 'plugins { id("betterzslf.kmp-library") }\n')
         self.write("feature/services/ui/build.gradle.kts", self.build('api(project(":feature:services:presentation"))\nimplementation(project(":design-system"))'))
@@ -1000,6 +1000,16 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertIn("untyped_public_api", self.codes())
         for probe in ("feature/profile/domain/src/commonMain/kotlin/Probe.kt", "feature/profile/presentation/src/commonMain/kotlin/Probe.kt", "feature/profile/data/src/commonMain/kotlin/Probe.kt"):
             (self.root / probe).unlink()
+
+    def test_content_images_allow_only_the_reviewed_data_transport_dependencies(self):
+        self.write("feature/content/data/src/commonMain/kotlin/ImageTransport.kt",
+                   "package io.github.betterzslf.feature.content\n"
+                   "import io.github.betterzslf.core.servicehours.SchoolServiceHours\n"
+                   "import io.ktor.client.HttpClient\n"
+                   "internal fun imageTransport(client: HttpClient): Boolean = SchoolServiceHours.isCacheOnly(0L)\n")
+        self.assertTrue(self.run_guard().ok)
+        self.append("feature/content/data/build.gradle.kts", self.build("implementation(libs.ktor.mock)"))
+        self.assertIn("forbidden_library_dependency", self.codes())
 
     def test_profile_content_moves_have_single_owners(self):
         for old in ("shared" + ROOT + "feature/profile/ProfileModels.kt", "shared" + ROOT + "data/ProfileRepository.kt",

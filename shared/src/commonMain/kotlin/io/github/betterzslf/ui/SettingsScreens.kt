@@ -11,6 +11,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.betterzslf.AppGraph
 import io.github.betterzslf.Route
+import io.github.betterzslf.core.result.ApiError
 import io.github.betterzslf.core.result.ApiResult
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
@@ -111,6 +112,7 @@ private fun PasswordBody(graph: AppGraph, epoch: Long, back: () -> Unit) {
     var new by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var maintenance by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     // S01: one shared reveal toggle for the matched set of password fields, using the same
@@ -131,12 +133,16 @@ private fun PasswordBody(graph: AppGraph, epoch: Long, back: () -> Unit) {
             item { TextField(confirmation, { confirmation = it }, label = AppText.Auth.CONFIRM_NEW_PASSWORD_FIELD, singleLine = true, enabled = !submitting,
                 cornerRadius = AppUiTokens.FieldRadius, visualTransformation = transformation, trailingIcon = reveal,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth()) }
-            if (message.isNotBlank()) item { InfoBanner(message, title = AppText.Common.NOTICE_TITLE, tone = UiTone.Warning) }
+            if (message.isNotBlank()) item { InfoBanner(message, title = AppText.Common.NOTICE_TITLE,
+                tone = if (maintenance) UiTone.Neutral else UiTone.Warning) }
             item { PrimaryAction(text = if (submitting) AppText.Common.SUBMITTING else AppText.Auth.CHANGE_PASSWORD_TITLE,
                 enabled = !submitting && old.isNotBlank(), onClick = {
                     if (!submitting) {
                         val error = passwordValidation(new, confirmation)
-                        if (error != null) message = error else confirming = true
+                        if (error != null) {
+                            maintenance = false
+                            message = error
+                        } else confirming = true
                     }
                 }) }
         }
@@ -153,8 +159,11 @@ private fun PasswordBody(graph: AppGraph, epoch: Long, back: () -> Unit) {
                         val result = bound.modifyPassword(previousPassword, nextPassword)
                         if (!fence.isCurrent()) return@launch
                         when (result) {
-                            is ApiResult.Failure -> message = result.error.message
-                            is ApiResult.Success -> { old = ""; new = ""; confirmation = "" }
+                            is ApiResult.Failure -> {
+                                maintenance = result.error == ApiError.Maintenance
+                                message = result.error.message
+                            }
+                            is ApiResult.Success -> { old = ""; new = ""; confirmation = ""; message = ""; maintenance = false }
                         }
                     } finally { submitting = false }
                 }

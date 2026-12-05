@@ -28,6 +28,8 @@ import platform.WebKit.WKWebsiteDataStore
 import platform.WebKit.javaScriptEnabled
 import platform.darwin.NSObject
 
+internal actual val supportsHtmlPanelImages: Boolean get() = !IosStartupDiagnostics.enabled
+
 @Composable
 actual fun HtmlPanel(html: String, modifier: Modifier, onLoadState: (HtmlPanelLoadState) -> Unit) {
     key(html) {

@@ -30,6 +30,9 @@ expect fun createPlatformServices(): PlatformServices
 @Composable
 expect fun PlatformAppearance(dark: Boolean?)
 
+/** Desktop preview displays raw text rather than HTML, and must not fetch document images. */
+internal expect val supportsHtmlPanelImages: Boolean
+
 /** Native document status only; READY is emitted from a real page-finished callback, never a timer. */
 enum class HtmlPanelLoadState { LOADING, READY, FAILED, UNAVAILABLE }
 

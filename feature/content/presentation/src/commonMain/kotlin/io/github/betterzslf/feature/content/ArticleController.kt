@@ -19,6 +19,11 @@ data class ArticleState(
     val error: ApiError? = null,
     val likeError: ApiError? = null,
     val hitError: ApiError? = null,
+    /**
+     * Completed reads for this controller. Equal HTML arriving from a second read is a new
+     * response, not a recomposition, and the page needs to tell the two apart to retry at all.
+     */
+    val revision: Int = 0,
 )
 
 /** Document-only reader; the article list, likes and hit counters have been retired. */
@@ -42,6 +47,7 @@ class ArticleController(private val source: ContentSource, val id: String) {
             mutable.value = mutable.value.copy(loading = false, error = ApiError.Decode(AppText.Content.INVALID_ARTICLE_DETAIL_STRUCTURE))
             return
         }
-        mutable.value = ArticleState(detail = ContentItem.article(detail), loading = false)
+        // Only a completed read advances the revision; a failure or a superseded read does not.
+        mutable.value = ArticleState(detail = ContentItem.article(detail), loading = false, revision = mutable.value.revision + 1)
     }
 }

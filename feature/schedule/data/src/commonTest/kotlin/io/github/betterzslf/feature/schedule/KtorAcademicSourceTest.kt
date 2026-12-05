@@ -550,6 +550,46 @@ class AcademicMaintenanceWindowTest {
         } finally { source.close() }
     }
 
+    @Test fun interruptedReauthenticationRestoresTheOldIdentityCatalogueAndCookies() = runTest {
+        var clock = at("2026-12-05T14:59:59.999Z")
+        var warmups = 0
+        val paths = mutableListOf<String>()
+        val source = createAcademicSourceAt(HttpClient(MockEngine { request ->
+            val path = request.url.encodedPath
+            paths += path
+            when (path) {
+                "/jsxsd/" -> {
+                    warmups++
+                    assertNull(request.headers[HttpHeaders.Cookie])
+                    val value = if (warmups == 1) "original-session" else "staged-session"
+                    respond(ScheduleFixtures.login, headers = headersOf(HttpHeaders.SetCookie, "JSESSIONID=$value; Path=/jsxsd/; Secure"))
+                }
+                "/jsxsd/xk/LoginToXk" -> {
+                    if (warmups == 2) clock = at("2026-12-05T15:00:00Z")
+                    respond(ScheduleFixtures.identity)
+                }
+                "/jsxsd/framework/xsMain.jsp" -> respond(ScheduleFixtures.identity)
+                "/jsxsd/xskb/xskb_list.do" -> {
+                    assertContains(request.headers[HttpHeaders.Cookie].orEmpty(), "JSESSIONID=original-session")
+                    respond(ScheduleFixtures.schedule())
+                }
+                "/jsxsd/jxzl/jxzl_query" -> respond(ScheduleFixtures.calendar())
+                else -> error("Unexpected fixture path")
+            }
+        })) { clock }
+        try {
+            source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password)
+            val term = source.terms().single { it.isDefault }
+            val before = paths.size
+            assertFailsWith<AcademicMaintenanceException> { source.authenticate(ScheduleFixtures.account, ScheduleFixtures.password) }
+            assertEquals(listOf("/jsxsd/", "/jsxsd/xk/LoginToXk"), paths.drop(before))
+            clock = at("2026-12-05T22:00:00Z")
+            val reopened = paths.size
+            assertEquals(term.id, source.fetch(term).term.id)
+            assertEquals(listOf("/jsxsd/xskb/xskb_list.do", "/jsxsd/jxzl/jxzl_query"), paths.drop(reopened))
+        } finally { source.close() }
+    }
+
     @Test fun aWrongPasswordInsideTheWindowIsReportedAsTheWindowNotAsABadCredential() = runTest {
         var clock = at("2026-12-05T15:00:00Z")
         val engine = Engine()

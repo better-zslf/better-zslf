@@ -5,6 +5,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":feature:profile:domain"))
             implementation(project(":core:network-session"))
+            implementation(project(":core:service-hours"))
             implementation(project(":core:text"))
             implementation(libs.ktor.core)
             implementation(libs.serialization.json)

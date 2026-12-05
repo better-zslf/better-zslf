@@ -119,7 +119,7 @@ ALLOWED_PROJECTS = {
     ":feature:auth:ui": frozenset({":design-system", ":core:text"}),
     # V2 closing batch: profile/content verticals follow the actual Lead build wiring.
     ":feature:profile:domain": frozenset({":core:network-session", ":core:text"}),
-    ":feature:profile:data": frozenset({":feature:profile:domain", ":core:network-session", ":core:text"}),
+    ":feature:profile:data": frozenset({":feature:profile:domain", ":core:network-session", ":core:service-hours", ":core:text"}),
     ":feature:profile:presentation": frozenset({":feature:profile:domain", ":core:network-session", ":core:text"}),
     ":feature:content:domain": frozenset({":core:network-session", ":core:text"}),
     ":feature:content:data": frozenset({":feature:content:domain", ":core:network-session"}),

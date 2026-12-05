@@ -78,7 +78,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write("core/text/build.gradle.kts", 'plugins { id("betterzslf.kmp-library") }\n')
         self.write("core/run-model/build.gradle.kts", self.build('implementation(project(":core:text"))\napi(libs.serialization.json)'))
         self.write("core/logging/build.gradle.kts", self.build('api(libs.coroutines.core)'))
-        self.write("core/network-session/build.gradle.kts", self.build('implementation(project(":core:text"))\nimplementation(project(":core:logging"))\napi(project(":core:storage"))\napi(project(":core:service-hours"))\napi(libs.ktor.core)\napi(libs.serialization.json)'))
+        self.write("core/network-session/build.gradle.kts", self.build('implementation(project(":core:text"))\nimplementation(project(":core:logging"))\nimplementation(project(":core:service-hours"))\napi(project(":core:storage"))\napi(libs.ktor.core)\napi(libs.serialization.json)'))
         self.write("core/service-hours/build.gradle.kts", self.build(''))
         self.write("core/storage/build.gradle.kts", 'plugins { id("betterzslf.kmp-library") }\n')
         self.write("platform/storage/build.gradle.kts", self.build('api(project(":core:storage"))') + 'kotlin { sourceSets { androidMain.dependencies { implementation(project(":core:text")) } } }\n')
@@ -93,7 +93,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write("feature/run/runtime/build.gradle.kts", self.build('api(project(":core:run-model"))\napi(project(":platform:location"))\napi(project(":feature:run:data"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:storage"))\nimplementation(project(":core:text"))\nimplementation(libs.coroutines.core)\nimplementation(libs.serialization.json)'))
         self.write("platform/location/build.gradle.kts", self.build('api(project(":core:run-model"))\nimplementation(project(":core:text"))\nimplementation(libs.compose.runtime)\nimplementation(libs.coroutines.core)\n') + 'kotlin { sourceSets { androidMain.dependencies { implementation(libs.activity.compose)\nimplementation(libs.compose.ui) } } }\n' + 'kotlin { sourceSets { iosMain.dependencies { implementation(libs.compose.ui) } } }\n')
         self.write("feature/profile/domain/build.gradle.kts", self.build('implementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.serialization.json)'))
-        self.write("feature/profile/data/build.gradle.kts", self.build('api(project(":feature:profile:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.ktor.core)\nimplementation(libs.serialization.json)'))
+        self.write("feature/profile/data/build.gradle.kts", self.build('api(project(":feature:profile:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:service-hours"))\nimplementation(project(":core:text"))\nimplementation(libs.ktor.core)\nimplementation(libs.serialization.json)'))
         self.write("feature/profile/presentation/build.gradle.kts", self.build('api(project(":feature:profile:domain"))\nimplementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.coroutines.core)'))
         self.write("feature/content/domain/build.gradle.kts", self.build('implementation(project(":core:network-session"))\nimplementation(project(":core:text"))\nimplementation(libs.serialization.json)'))
         self.write("feature/content/data/build.gradle.kts", self.build('api(project(":feature:content:domain"))\nimplementation(project(":core:network-session"))'))
@@ -119,6 +119,8 @@ class ArchitectureGuardTests(unittest.TestCase):
             self.write(prefix + "ui/build.gradle.kts", self.build('api(project(":feature:' + feature + ':presentation"))\nimplementation(project(":design-system"))\nimplementation(project(":core:text"))'))
         self.write("platform/updates/build.gradle.kts", self.build('api(project(":feature:update:domain"))\nimplementation(project(":core:text"))\nimplementation(libs.coroutines.core)') + 'kotlin { sourceSets { androidMain.dependencies { implementation(libs.androidx.core) } } }\n')
         self.write("shared/build.gradle.kts", self.build('\n'.join('implementation(project("' + module + '"))' for module in MODULES)))
+        self.write("core/service-hours" + ROOT + "core/servicehours/SchoolServiceHours.kt",
+                   "package io.github.betterzslf.core.servicehours\nobject SchoolServiceHours { fun isCacheOnly(epochMillis: Long): Boolean = false }\n")
         self.write("core/text" + ROOT + "core/text/AppText.kt", "package io.github.betterzslf.core.text\nobject AppText { const val LABEL: String = \"正文\" }\n")
         self.write("core/run-model" + ROOT + "feature/run/RunGeometry.kt", "package io.github.betterzslf.feature.run\nimport io.github.betterzslf.core.text.AppText\ndata class GeoPoint(val longitude: Double, val latitude: Double)\nobject RunGeo { fun length(): Double = 0.0 }\n")
         self.write("core/run-model" + ROOT + "feature/run/RunTrack.kt", "package io.github.betterzslf.feature.run\ndata class RecordedTrack(val points: List<GeoPoint>)\ndata class RunLocationSample(val point: GeoPoint, val timestampMillis: Long, val accuracyMeters: Double)\n")
@@ -1252,7 +1254,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_shared_requires_real_common_main_project_dependencies(self):
         self.write("shared/build.gradle.kts", '// implementation(project(":core:text"))\nkotlin { sourceSets { commonTest.dependencies { implementation(project(":core:text")) } } }\n')
         result = self.run_guard()
-        self.assertEqual(sum(v["code"] == "missing_shared_module_dependency" for v in result.violations), 48)
+        self.assertEqual(sum(v["code"] == "missing_shared_module_dependency" for v in result.violations), len(MODULES))
 
     def test_missing_dependency_is_not_satisfied_by_platform_or_runtime_only(self):
         self.write("shared/build.gradle.kts", 'kotlin { sourceSets { androidMain.dependencies { implementation(project(":core:text")) } commonMain.dependencies { runtimeOnly(project(":core:run-model")) } } }')

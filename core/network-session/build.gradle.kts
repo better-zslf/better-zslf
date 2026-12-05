@@ -4,7 +4,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core:storage"))
-            api(project(":core:service-hours"))
+            implementation(project(":core:service-hours"))
             implementation(project(":core:text"))
             implementation(project(":core:logging"))
             api(libs.ktor.core)

@@ -62,28 +62,32 @@ internal class KtorAcademicSource(
 
     override suspend fun authenticate(account: String, password: String): AcademicIdentity = lock.withLock {
         ensureOpen()
-        // Before the destructive reset below: a closed service must leave the retained identity,
-        // the cookie jar and the term catalogue exactly as they are, so the cached timetable and
-        // its published native copy keep working, and no later read mistakes this for a logout.
         ensureServiceOpen()
         if (!Regex("^[A-Za-z0-9_.-]{1,64}$").matches(account) || password.isEmpty() || password.length > 512 || password.any { it == '\u0000' })
             throw AcademicAuthenticationException()
-        identity.value = null
+        val verified = try {
+            cookies.withFreshAuthentication {
+                exchange(HttpMethod.Get, ACADEMIC_BASE_PATH, authenticating = true)
+                val encoded = Base64.Default.encode(account.encodeToByteArray()) + "%%%" + Base64.Default.encode(password.encodeToByteArray())
+                exchange(HttpMethod.Post, LOGIN_PATH, parametersOf("encoded", encoded), authenticating = true)
+                // A login response can retain its template; verify a fresh profile instead.
+                val page = exchange(HttpMethod.Get, MAIN_PATH, authenticating = true)
+                parseAcademicIdentity(page, account) ?: throw AcademicAuthenticationException()
+            }
+        } catch (maintenance: AcademicMaintenanceException) {
+            // No new authenticated identity was established. Keep the old identity, terms and jar.
+            throw maintenance
+        } catch (failure: Exception) {
+            identity.value = null
+            catalog = null
+            if (failure is AcademicAuthenticationException) cookies.reset()
+            throw failure
+        }
+        ensureOpen()
         catalog = null
-        cookies.reset()
-        try {
-            exchange(HttpMethod.Get, ACADEMIC_BASE_PATH, authenticating = true)
-            val encoded = Base64.Default.encode(account.encodeToByteArray()) + "%%%" + Base64.Default.encode(password.encodeToByteArray())
-            exchange(HttpMethod.Post, LOGIN_PATH, parametersOf("encoded", encoded), authenticating = true)
-            // Login responses may retain their template after establishing a session; verify a fresh profile instead.
-            val page = exchange(HttpMethod.Get, MAIN_PATH, authenticating = true)
-            val verified = parseAcademicIdentity(page, account) ?: throw AcademicAuthenticationException()
-            ensureOpen()
-            identity.value = verified
-            if (closed.value) { identity.value = null; ensureOpen() }
-            verified
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: AcademicAuthenticationException) { cookies.reset(); throw failure }
+        identity.value = verified
+        if (closed.value) { identity.value = null; ensureOpen() }
+        verified
     }
 
     override suspend fun terms(): List<ScheduleTerm> = lock.withLock {
@@ -240,6 +244,28 @@ internal class AcademicCookies : CookiesStorage {
         return if (current.value === generation) result else emptyList()
     }
     override suspend fun addCookie(requestUrl: Url, cookie: Cookie) { current.value?.addCookie(requestUrl, cookie) }
+
+    // Auth and reads are serialized by the source lock. Close can still retire the active jar.
+    suspend fun <T> withFreshAuthentication(block: suspend () -> T): T {
+        val fresh = AcademicCookieScopes()
+        val previous = current.getAndUpdate { if (it == null) null else fresh }
+        if (previous == null) {
+            fresh.close()
+            throw CancellationException("Academic source closed")
+        }
+        var restored = false
+        try {
+            return block()
+        } catch (maintenance: AcademicMaintenanceException) {
+            // Do not revive an already closed source. Otherwise only the staged login is discarded.
+            restored = current.compareAndSet(fresh, previous)
+            fresh.close()
+            throw maintenance
+        } finally {
+            if (!restored) previous.close()
+        }
+    }
+
     fun reset() { current.getAndUpdate { if (it == null) null else AcademicCookieScopes() }?.close() }
     override fun close() { current.getAndUpdate { null }?.close() }
 }

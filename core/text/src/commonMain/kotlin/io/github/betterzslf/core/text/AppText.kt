@@ -1439,6 +1439,7 @@ object AppText {
         const val UPLOAD_CONTENT_AWAITING_USER_CONFIRMATION: String = "上传内容等待用户确认"
         const val UPLOAD_CONTENT_CHANGED_PREVIEW_AGAIN: String = "待上传内容已变更，请重新预览"
         const val UPLOAD_CONTENT_CHANGED_PREVIEW_AND_CONFIRM_AGAIN: String = "待上传内容已变更，请重新预览确认"
+        const val UPLOAD_DEFERRED_FOR_SCHOOL_HOURS: String = "掌上莲峰每日 23:00–06:00（UTC+8）暂停服务。本次请求未发出，待发批次已保存在本机，请在 06:00 后重新预览并确认上传。"
         const val UPLOAD_FAILED_REVIEW_BEFORE_RETRY: String = "上传失败，请检查后重试"
         const val UPLOAD_OR_ACKNOWLEDGEMENT_SAVE_FAILED_REVIEW_QUEUE: String = "上传过程或本地确认保存失败，请核对队列"
         const val UPLOAD_OR_ACKNOWLEDGEMENT_SAVE_FAILED_TRACK_RETAINED_REVIEW_QUEUE: String = "上传过程或本地确认保存失败；原轨迹保留，请刷新队列核对"

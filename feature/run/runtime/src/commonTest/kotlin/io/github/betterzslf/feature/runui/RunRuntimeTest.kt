@@ -5,6 +5,7 @@ import io.github.betterzslf.core.net.ApiClient
 import io.github.betterzslf.core.net.ApiConfig
 import io.github.betterzslf.core.storage.KeyValueStore
 import io.github.betterzslf.core.storage.SessionStore
+import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.data.RunRepository
 import io.github.betterzslf.feature.run.*
 import io.github.betterzslf.platform.*
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RunRuntimeTest {
@@ -66,6 +68,7 @@ class RunRuntimeTest {
         factory: ((RunRepository) -> RunUploadTransport)? = null,
     ) {
         var now = base
+        var apiNow = 0L
         var requests = 0
         val headers = mutableListOf<String?>()
         val sessions = SessionStore(storage).also { if (it.session.value == null) it.save(session()) }
@@ -74,7 +77,7 @@ class RunRuntimeTest {
             requests++; headers += request.headers[HttpHeaders.Authorization]
             respond("{\"code\":200,\"data\":{}}", headers = headersOf(HttpHeaders.ContentType, "application/json"))
         })
-        val api = ApiClient(http, sessions, ApiConfig("https://fixture.invalid/app", "https://fixture.invalid", "https://fixture.invalid/files/"), nowMillis = { 0L })
+        val api = ApiClient(http, sessions, ApiConfig("https://fixture.invalid/app", "https://fixture.invalid", "https://fixture.invalid/files/"), nowMillis = { apiNow })
         val repository = RunRepository(api)
         val runtime = RunRuntime(scope, storage, repository, native, { now }, sessions.session, factory, sessions.revision)
         suspend fun start(sampling: Int = 10, confirmed: Boolean = true) = runtime.start(detail(), confirmed, sampling)
@@ -361,6 +364,35 @@ class RunRuntimeTest {
             assertTrue(h.runtime.state.value.queue.all { it.status == RunBatchStatus.ACKNOWLEDGED })
             assertEquals(RunUploadUiPhase.ACKNOWLEDGED, h.runtime.state.value.upload)
             assertEquals(RunSessionPhase.FINISHED, h.runtime.state.value.session.phase)
+        } finally { h.close() }
+    }
+
+    @Test fun maintenanceNeverSendsAndTheSameFinishedRecordCanBeReconfirmedAfterSix() = runTest {
+        val h = Harness(backgroundScope, factory = ::RunRepositoryTransport)
+        try {
+            finish(h)
+            val ids = pending(h)
+            assertEquals(2, ids.size)
+            h.apiNow = Instant.parse("2026-12-05T15:00:00Z").toEpochMilliseconds()
+            repeat(2) {
+                val refused = h.runtime.upload(ids, true)
+                assertFalse(refused.accepted)
+                assertEquals(AppText.Run.UPLOAD_DEFERRED_FOR_SCHOOL_HOURS, refused.message)
+                val state = h.runtime.state.value
+                assertEquals(RunUploadUiPhase.IDLE, state.upload)
+                assertEquals(RunSessionUploadPhase.STAGED, state.session.uploadPhase)
+                assertEquals(ids, pending(h))
+                assertTrue(state.queue.all { it.status == RunBatchStatus.STAGED && !it.confirmed && it.attempts == 0 && it.failures.isEmpty() })
+                assertEquals(0, h.requests)
+            }
+            h.apiNow = Instant.parse("2026-12-05T22:00:00Z").toEpochMilliseconds()
+            runCurrent()
+            assertEquals(0, h.requests, "Opening the service never starts a retry")
+            assertFalse(h.runtime.upload(ids, false).accepted)
+            assertEquals(0, h.requests)
+            assertTrue(h.runtime.upload(ids, true).accepted)
+            assertEquals(ids.size, h.requests)
+            assertTrue(h.runtime.state.value.queue.all { it.status == RunBatchStatus.ACKNOWLEDGED && it.attempts == 1 })
         } finally { h.close() }
     }
 

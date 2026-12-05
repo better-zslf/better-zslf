@@ -307,6 +307,7 @@ class RunRuntime(
                         RunWorkerStop.COMPLETE, RunWorkerStop.DRAINED -> RunUploadUiPhase.ACKNOWLEDGED
                         RunWorkerStop.UNCERTAIN -> RunUploadUiPhase.UNCERTAIN
                         RunWorkerStop.NOT_DUE -> RunUploadUiPhase.NOT_DUE
+                        RunWorkerStop.MAINTENANCE -> RunUploadUiPhase.IDLE // Staged, awaiting fresh user confirmation.
                         else -> RunUploadUiPhase.FAILED
                     }
                     mutableState.value = mutableState.value.copy(upload = phase, session = visibleSession(coordinator.state.value), queue = entries, message = result.message)

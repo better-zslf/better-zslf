@@ -152,6 +152,22 @@ class RunUploadQueue(private val storage: KeyValueStore, private val storageKey:
         replace(document, current.copy(status = RunBatchStatus.ACKNOWLEDGED, confirmed = false))
     }
 
+    /** Only for a typed local refusal: refund the unsent claim and revoke this run's pending consent. */
+    internal suspend fun deferForMaintenance(batchId: String) = mutex.withLock {
+        val document = load()
+        val refused = inFlight(document, batchId)
+        check(refused.attempts > 0)
+        persist(document.copy(entries = document.entries.map { entry ->
+            when {
+                entry.batch.batchId == batchId -> refused.copy(status = RunBatchStatus.STAGED,
+                    attempts = refused.attempts - 1, confirmed = false)
+                entry.batch.trid == refused.batch.trid && entry.status == RunBatchStatus.READY ->
+                    entry.copy(status = RunBatchStatus.STAGED, confirmed = false)
+                else -> entry // Leave receipts, ambiguous requests, and other runs untouched.
+            }
+        }))
+    }
+
     internal suspend fun failed(batchId: String, message: String, uncertain: Boolean, allowFailover: Boolean): Boolean = mutex.withLock {
         val document = load()
         val current = inFlight(document, batchId)
@@ -195,17 +211,35 @@ class RunUploadQueue(private val storage: KeyValueStore, private val storageKey:
             throw RunQueueException(AppText.Run.LOCAL_UPLOAD_QUEUE_READ_FAILED_ORIGINAL_RETAINED, error)
         }
         if (initialized) return document
+        val legacyRefusals = document.entries.filter(::isLegacyMaintenanceFailure)
+        val deferredIds = legacyRefusals.mapTo(mutableSetOf()) { it.batch.batchId }
+        val affectedRuns = legacyRefusals.mapTo(mutableSetOf()) { it.batch.trid }
         val recovered = document.copy(entries = document.entries.map {
-            if (it.status == RunBatchStatus.IN_FLIGHT) it.copy(
-                status = RunBatchStatus.UNCERTAIN,
-                confirmed = false,
-                failures = it.failures + RunUploadFailure(it.endpoint, it.attempts, AppText.Run.PREVIOUS_SEND_INTERRUPTED_SERVER_RECEIPT_UNCONFIRMED, true),
-            ) else it
+            when {
+                it.status == RunBatchStatus.IN_FLIGHT -> it.copy(
+                    status = RunBatchStatus.UNCERTAIN,
+                    confirmed = false,
+                    failures = it.failures + RunUploadFailure(it.endpoint, it.attempts, AppText.Run.PREVIOUS_SEND_INTERRUPTED_SERVER_RECEIPT_UNCONFIRMED, true),
+                )
+                it.batch.batchId in deferredIds || it.batch.trid in affectedRuns && it.status == RunBatchStatus.READY ->
+                    it.copy(status = RunBatchStatus.STAGED, confirmed = false)
+                else -> it
+            }
         })
         if (recovered != document) persist(recovered)
         initialized = true
         return recovered
     }
+
+    /** RC71 persisted this exact local message without a typed reason. Restage only for explicit
+     * review; do not erase history, refund untyped attempts, or reclassify unsettled requests. */
+    private fun isLegacyMaintenanceFailure(entry: RunQueuedBatch): Boolean {
+        if (entry.status != RunBatchStatus.FAILED || entry.confirmed || entry.attempts == 0) return false
+        val latest = entry.failures.lastOrNull() ?: return false
+        return latest.attempt == entry.attempts && latest.endpoint == entry.endpoint &&
+            latest.message == AppText.Common.SCHOOL_CACHE_ONLY && entry.failures.none { it.uncertain }
+    }
+
     private fun persist(document: Document) {
         try {
             val encoded = RunBatcher.json.encodeToString(document)

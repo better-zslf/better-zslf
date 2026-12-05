@@ -15,6 +15,8 @@ sealed interface RunSendResult {
     data class Accepted(val batchId: String) : RunSendResult
     /** Use mayFailover only when the endpoint definitively did not accept/commit the request. */
     data class NotAccepted(val message: String, val mayFailover: Boolean = false) : RunSendResult
+    /** The local service-hours gate refused the send; no request left the client. */
+    data object Maintenance : RunSendResult
     data class Unknown(val message: String) : RunSendResult
 }
 
@@ -42,7 +44,8 @@ class RunRepositoryTransport(private val repository: RunRepository) : RunUploadT
             // code=200 maps to this local batch marker, not a remote batch receipt or run score.
             is ApiResult.Success -> RunSendResult.Accepted(batch.batchId)
             is ApiResult.Failure -> when (val error = result.error) {
-                is ApiError.Authentication, is ApiError.Validation, is ApiError.Business, ApiError.Maintenance -> RunSendResult.NotAccepted(error.message)
+                ApiError.Maintenance -> RunSendResult.Maintenance
+                is ApiError.Authentication, is ApiError.Validation, is ApiError.Business -> RunSendResult.NotAccepted(error.message)
                 is ApiError.Http -> if (error.status == 404 || error.status == 405) RunSendResult.NotAccepted(error.message, mayFailover = true) else RunSendResult.Unknown(error.message)
                 is ApiError.Network, is ApiError.Timeout, is ApiError.Decode, is ApiError.Storage -> RunSendResult.Unknown(error.message)
             }
@@ -50,7 +53,7 @@ class RunRepositoryTransport(private val repository: RunRepository) : RunUploadT
     }
 }
 
-enum class RunWorkerStop { COMPLETE, DRAINED, NEEDS_CONFIRMATION, IN_PROGRESS, FAILED, UNCERTAIN, NOT_DUE, LIMIT }
+enum class RunWorkerStop { COMPLETE, DRAINED, NEEDS_CONFIRMATION, IN_PROGRESS, FAILED, UNCERTAIN, NOT_DUE, LIMIT, MAINTENANCE }
 data class RunWorkerResult(
     val stop: RunWorkerStop,
     val acknowledgedBatches: Int,
@@ -111,6 +114,11 @@ class RunUploadWorker(private val queue: RunUploadQueue, private val transport: 
                             withContext(NonCancellable) { queue.accepted(batchId, response.batchId) }
                             acknowledged++
                             currentCoroutineContext().ensureActive()
+                        }
+                        RunSendResult.Maintenance -> {
+                            withContext(NonCancellable) { queue.deferForMaintenance(batchId) }
+                            currentCoroutineContext().ensureActive()
+                            return RunWorkerResult(RunWorkerStop.MAINTENANCE, acknowledged, AppText.Run.UPLOAD_DEFERRED_FOR_SCHOOL_HOURS, failures)
                         }
                         is RunSendResult.NotAccepted -> {
                             val failover = withContext(NonCancellable) {

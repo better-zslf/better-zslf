@@ -1,6 +1,8 @@
 package io.github.betterzslf.platform
 
 import io.github.betterzslf.feature.schedule.MAX_BREAK_WINDOW_MILLIS
+import io.github.betterzslf.feature.schedule.ScheduleLivePhase
+import io.github.betterzslf.feature.schedule.ScheduleLiveState
 import io.github.betterzslf.feature.schedule.SCHEDULE_TIME_ZONE_ID
 import io.github.betterzslf.feature.schedule.scheduleNextOccurrence
 import io.github.betterzslf.feature.schedule.scheduleSchoolDate
@@ -47,21 +49,33 @@ internal fun scheduleNativeRedact(value: ScheduleNativePublication): ScheduleNat
 
 internal data class ScheduleNativeLiveRefresh(val transitionAtMillis: Long?, val progressAtMillis: Long?)
 
-/** A posted Flyme minute snapshot must be replaced even when the screen is idle. */
-internal fun scheduleNativeLiveUsesIdleRedraw(vendor: ScheduleVendor, vendorPosted: Boolean): Boolean =
-    vendor == ScheduleVendor.MEIZU && vendorPosted
-
-internal data class ScheduleNativeRedrawPlan(val wakeAtMillis: Long?, val passiveAtMillis: Long?)
+internal data class ScheduleNativeRedrawPlan(val boundaryAtMillis: Long?, val progressAtMillis: Long?)
 
 internal fun scheduleNativeRedrawPlan(
-    live: ScheduleNativeLiveRefresh?, widgetOrReminderBoundary: Long?, livePosted: Boolean, flymeIdleRedraw: Boolean,
-): ScheduleNativeRedrawPlan {
-    val minute = live?.progressAtMillis.takeIf { livePosted }
-    // Match the pre-module Flyme implementation: wake for the earliest minute or phase transition,
-    // not two competing idle alarms. Other renderers still use passive progress updates.
-    val wake = listOfNotNull(live?.transitionAtMillis, widgetOrReminderBoundary, minute.takeIf { flymeIdleRedraw }).minOrNull()
-    return ScheduleNativeRedrawPlan(wake, minute.takeUnless { flymeIdleRedraw })
+    live: ScheduleNativeLiveRefresh?, widgetOrReminderBoundary: Long?, livePosted: Boolean,
+): ScheduleNativeRedrawPlan = ScheduleNativeRedrawPlan(
+    boundaryAtMillis = listOfNotNull(live?.transitionAtMillis, widgetOrReminderBoundary).minOrNull(),
+    progressAtMillis = live?.progressAtMillis.takeIf { livePosted },
+)
+
+/** Background refresh is scoped to one local class, including its own pre-class countdown. */
+internal data class ScheduleNativeFlymeTarget(val ownerRevision: String, val occurrenceId: String, val endsAtMillis: Long) {
+    fun isCurrent(target: ScheduleNativeFlymeTarget?, nowMillis: Long): Boolean =
+        this == target && nowMillis < endsAtMillis
 }
+
+internal fun scheduleNativeFlymeTarget(
+    ownerRevision: String, occurrences: List<ScheduleNativeOccurrence>, live: ScheduleLiveState,
+): ScheduleNativeFlymeTarget? {
+    if (!live.active) return null
+    val block = occurrences.firstOrNull {
+        it.startsAtMillis == live.startsAtMillis && it.title == live.courseName &&
+            (live.phase == ScheduleLivePhase.BEFORE_NEXT || it.endsAtMillis == live.endsAtMillis)
+    } ?: return null
+    return ScheduleNativeFlymeTarget(ownerRevision, block.id, block.endsAtMillis)
+}
+
+internal fun scheduleNativeNextMinute(nowMillis: Long): Long = nowMillis - nowMillis.mod(60_000L) + 60_000L
 
 /** Live cards have their own wake-up even when both reminders and widgets are off. */
 internal fun scheduleNativeLiveRefresh(
@@ -78,7 +92,7 @@ internal fun scheduleNativeLiveRefresh(
             .atStartOfDayIn(TimeZone.of(SCHEDULE_TIME_ZONE_ID)).toEpochMilliseconds()
         maxOf(classDayStart, it.startsAtMillis - MAX_BREAK_WINDOW_MILLIS)
     }
-    val nextMinute = nowMillis - nowMillis.mod(60_000L) + 60_000L
+    val nextMinute = scheduleNativeNextMinute(nowMillis)
     // The phase alarm already redraws when it coincides with the minute tick.
     val progress = nextMinute.takeIf { activeDeadline != null && it < activeDeadline }
     return ScheduleNativeLiveRefresh(transition, progress)

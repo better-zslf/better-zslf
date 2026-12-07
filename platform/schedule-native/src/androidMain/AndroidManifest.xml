@@ -4,7 +4,14 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application>
+        <service android:name="io.github.betterzslf.schedule.ScheduleFlymeRefreshService"
+            android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started offline lock-screen class countdown refresh for one timetable block, with an ongoing notification and Stop action." />
+        </service>
         <activity android:name="io.github.betterzslf.schedule.ScheduleNotificationPermissionActivity"
             android:exported="false" android:excludeFromRecents="true"
             android:theme="@style/schedule_permission_activity_theme" />

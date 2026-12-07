@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.betterzslf.Route
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
@@ -33,7 +35,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
     var notice by remember { mutableStateOf<String?>(null) }
     /** Result of the in-app live-card test; cleared whenever the screen is re-entered. */
     var testNotice by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(native) { native.refreshCapabilities() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { native.refreshCapabilities() }
     fun request(action: () -> Boolean) {
         notice = if (action()) null else AppText.Schedule.ACTION_REQUEST_FAILED
         native.refreshCapabilities()
@@ -43,9 +45,26 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
     }) { padding -> PageList(padding) {
         if (!native.supported) item("reminders-unsupported") { InfoBanner(AppText.Schedule.NATIVE_UNSUPPORTED, tone = UiTone.Neutral) }
         else {
+            if (capabilities.vendor == ScheduleVendor.MEIZU) {
+                if (!capabilities.exactAlarmsAllowed) item("reminders-flyme-exact-alarm") { SchedulePanel {
+                    InfoBanner(AppText.Schedule.FLYME_EXACT_ALARM_HINT,
+                        title = AppText.Schedule.FLYME_EXACT_ALARM_TITLE, tone = UiTone.Warning)
+                    TextButton(AppText.Schedule.FLYME_EXACT_ALARM_ACTION, onClick = { request(native::openExactAlarmSettings) })
+                } }
+                item("reminders-flyme-background") { SchedulePanel {
+                    val running = capabilities.flymeBackgroundRunning
+                    val available = capabilities.flymeBackgroundAvailable
+                    var rejected by remember { mutableStateOf(false) }
+                    InfoBanner(AppText.Schedule.FLYME_BACKGROUND_HINT, title = AppText.Schedule.FLYME_BACKGROUND_TITLE,
+                        tone = UiTone.Neutral)
+                    if (!available && !running) Text(AppText.Schedule.FLYME_BACKGROUND_NO_CARD)
+                    TextButton(if (running) AppText.Schedule.FLYME_BACKGROUND_STOP else AppText.Schedule.FLYME_BACKGROUND_START,
+                        enabled = available || running, onClick = { rejected = !native.setFlymeBackgroundLive(!running) })
+                    if (rejected) InfoBanner(AppText.Schedule.ACTION_REQUEST_FAILED, tone = UiTone.Warning)
+                } }
+            }
             if (state.owner == null) item("reminders-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
-            // First item on the page on purpose: this exists to answer "what will my ROM actually
-            // draw", which is independent of reminders being enabled or an account being bound.
+            // Preview the ROM's notification even when reminders are off or no account is bound.
             item("reminders-live-test") { SchedulePanel {
                 InfoBanner(vendorLiveMode(capabilities.vendor),
                     title = AppText.Schedule.LIVE_MODE_TITLE, tone = UiTone.Neutral)

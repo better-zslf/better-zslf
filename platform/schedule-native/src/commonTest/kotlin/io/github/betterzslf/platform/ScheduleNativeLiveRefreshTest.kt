@@ -6,6 +6,8 @@ import io.github.betterzslf.feature.schedule.scheduleLiveState
 import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -30,37 +32,40 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
-    fun onlyAPostedFlymePayloadRequestsIdleRedrawNotItsNativeFallback() {
-        for (vendor in ScheduleVendor.entries) {
-            assertEquals(vendor == ScheduleVendor.MEIZU, scheduleNativeLiveUsesIdleRedraw(vendor, vendorPosted = true))
-            assertEquals(false, scheduleNativeLiveUsesIdleRedraw(vendor, vendorPosted = false))
-        }
-    }
-
-    @Test
-    fun flymeUsesOneIdleWakeForTheMinuteAndThenForTheBell() {
+    fun minuteRedrawDoesNotReplaceTheIndependentBellAlarm() {
         val day = listOf(morning, next)
-        fun plan(now: Long) = scheduleNativeRedrawPlan(scheduleNativeLiveRefresh(day, now), null,
-            livePosted = true, flymeIdleRedraw = true)
+        fun plan(now: Long) = scheduleNativeRedrawPlan(scheduleNativeLiveRefresh(day, now), null, livePosted = true)
         val minute = at("2026-12-02T00:05:00Z")
-        assertEquals(ScheduleNativeRedrawPlan(minute, null), plan(minute - 6_000L))
+        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, minute), plan(minute - 6_000L))
         assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, null), plan(morning.endsAtMillis - 10_000L))
-        assertEquals(ScheduleNativeRedrawPlan(at("2026-12-02T00:46:00Z"), null), plan(morning.endsAtMillis))
+        assertEquals(ScheduleNativeRedrawPlan(next.startsAtMillis, at("2026-12-02T00:46:00Z")), plan(morning.endsAtMillis))
     }
 
     @Test
-    fun noPostedFlymeCardMeansNoIdleMinuteAndStandardProgressStaysPassive() {
+    fun noPostedCardHasNoMinuteRedrawAndAnEarlierWidgetBoundaryIsKept() {
         val day = listOf(morning, next)
         val now = at("2026-12-02T00:04:27Z")
         val refresh = scheduleNativeLiveRefresh(day, now)
         val minute = at("2026-12-02T00:05:00Z")
         val earlierWidgetBoundary = now + 4_000L
-        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, minute),
-            scheduleNativeRedrawPlan(refresh, null, livePosted = true, flymeIdleRedraw = false))
-        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, null),
-            scheduleNativeRedrawPlan(refresh, null, livePosted = false, flymeIdleRedraw = false))
-        assertEquals(ScheduleNativeRedrawPlan(earlierWidgetBoundary, null),
-            scheduleNativeRedrawPlan(refresh, earlierWidgetBoundary, livePosted = true, flymeIdleRedraw = true))
+        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, null), scheduleNativeRedrawPlan(refresh, null, livePosted = false))
+        assertEquals(ScheduleNativeRedrawPlan(earlierWidgetBoundary, minute),
+            scheduleNativeRedrawPlan(refresh, earlierWidgetBoundary, livePosted = true))
+    }
+
+    @Test
+    fun flymeOptInSurvivesTheStartBellButNotTheEndOrOwnerChange() {
+        val day = listOf(morning, next)
+        fun target(now: Long, owner: String = "owner-a") = scheduleNativeFlymeTarget(owner, day, state(day, now))
+        val beforeBell = morning.startsAtMillis - 8 * 60_000L
+        val run = assertNotNull(target(beforeBell))
+        assertEquals(ScheduleNativeFlymeTarget("owner-a", morning.id, morning.endsAtMillis), run)
+        assertTrue(run.isCurrent(target(morning.startsAtMillis), morning.startsAtMillis))
+        assertTrue(run.isCurrent(target(morning.endsAtMillis - 1L), morning.endsAtMillis - 1L))
+        assertFalse(run.isCurrent(target(morning.endsAtMillis), morning.endsAtMillis))
+        assertFalse(run.isCurrent(target(beforeBell, "owner-b"), beforeBell))
+        assertFalse(run.isCurrent(null, beforeBell))
+        assertNull(target(next.endsAtMillis))
     }
 
     @Test

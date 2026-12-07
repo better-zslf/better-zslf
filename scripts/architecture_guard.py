@@ -194,6 +194,7 @@ MOVED_FILES = {
 }
 SCHEDULE_ANDROID_FILES = (
     "platform/AndroidNativeScheduleOwner.kt", "schedule/ScheduleLiveNotifications.kt", "schedule/ScheduleNativeEngine.kt",
+    "schedule/ScheduleFlymeRefreshService.kt",
     "schedule/ScheduleReceivers.kt", "schedule/ScheduleWidgetProviders.kt", "schedule/vendor/FlymeLiveRenderer.kt",
     "schedule/vendor/LiveCard.kt", "schedule/vendor/VendorDiagnostics.kt", "schedule/vendor/VendorLiveContract.kt",
     "schedule/vendor/VendorLiveDispatcher.kt", "schedule/vendor/VivoLiveRenderer.kt", "schedule/vendor/XiaomiLiveRenderer.kt",
@@ -1390,7 +1391,10 @@ class _Guard:
         manifests = ("platform/schedule-native/src/androidMain/AndroidManifest.xml", "platform/android-host/src/main/AndroidManifest.xml")
         android_name = "{http://schemas.android.com/apk/res/android}name"
         exported = "{http://schemas.android.com/apk/res/android}exported"
-        permissions = {"android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.SCHEDULE_EXACT_ALARM", "android.permission.RECEIVE_BOOT_COMPLETED"}
+        android = "{http://schemas.android.com/apk/res/android}"
+        permissions = {"android.permission.POST_PROMOTED_NOTIFICATIONS", "android.permission.SCHEDULE_EXACT_ALARM",
+                       "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.FOREGROUND_SERVICE_SPECIAL_USE"}
+        foreground_permission = "android.permission.FOREGROUND_SERVICE"
         for index, path in enumerate(manifests):
             try:
                 root = ET.parse(self.root / path).getroot()
@@ -1400,13 +1404,22 @@ class _Guard:
             actual_permissions = {item.get(android_name) for item in root.findall("uses-permission")}
             activities = [item for item in root.findall("application/activity") if item.get(android_name, "").startswith(PACKAGE + ".schedule.")]
             receivers = [item for item in root.findall("application/receiver") if item.get(android_name, "").startswith(PACKAGE + ".schedule.")]
+            services = root.findall("application/service")
             if index == 0:
-                valid = (actual_permissions == permissions and len(activities) == 1 and activities[0].get(android_name) == PACKAGE + ".schedule.ScheduleNotificationPermissionActivity"
+                valid = (actual_permissions == permissions | {foreground_permission}
+                         and len(activities) == 1 and activities[0].get(android_name) == PACKAGE + ".schedule.ScheduleNotificationPermissionActivity"
                          and len(receivers) == 6 and {item.get(android_name) for item in receivers} == SCHEDULE_RECEIVERS
-                         and all(item.get(exported) == "false" for item in activities + receivers))
+                         and len(services) == 1 and services[0].get(android_name) == PACKAGE + ".schedule.ScheduleFlymeRefreshService"
+                         and services[0].get(android + "foregroundServiceType") == "specialUse"
+                         and not services[0].findall("intent-filter") and services[0].get(android + "process") is None
+                         and any(item.get(android_name) == "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                                 and item.get(android + "value", "").strip() for item in services[0].findall("property"))
+                         and all(item.get(exported) == "false" for item in activities + receivers + services))
                 if not valid:
-                    self.issue("schedule_manifest_contract", path, "Native manifest owns exactly 1 activity, 6 non-exported receivers and 3 schedule permissions")
-            elif actual_permissions & permissions or activities or receivers:
+                    self.issue("schedule_manifest_contract", path, "Native manifest owns exactly 1 activity, 6 receivers and one private special-use Flyme service with its declared permissions")
+            elif actual_permissions & permissions or activities or receivers or any(
+                item.get(android_name, "").startswith(PACKAGE + ".schedule.") for item in services
+            ):
                 self.issue("schedule_manifest_contract", path, "Schedule declarations must not be duplicated in android-host")
         for path, (module, source, tokens, _) in self.sources.items():
             if module not in (":feature:schedule:runtime", ":platform:schedule-native", ":platform:storage", ":core:storage"):

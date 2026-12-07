@@ -197,7 +197,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write(native + ROOT + "platform/UnsupportedNativeScheduleOwner.kt", "package io.github.betterzslf.platform\nfun newUnsupportedScheduleNativeBridge(): ScheduleNativeBridge = UnsupportedScheduleNativeBridge()\ninternal class UnsupportedScheduleNativeBridge : ScheduleNativeBridge\n")
         self.write(native + ROOT + "feature/schedule/ScheduleLiveState.kt", "package io.github.betterzslf.feature.schedule\nclass ScheduleLiveState\n")
         self.write(native + ROOT + "schedule/vendor/VendorLivePolicy.kt", "package io.github.betterzslf.schedule.vendor\ninternal object VendorLivePolicy\n")
-        android_files = ("platform/AndroidNativeScheduleOwner.kt", "schedule/ScheduleLiveNotifications.kt", "schedule/ScheduleNativeEngine.kt", "schedule/ScheduleReceivers.kt", "schedule/ScheduleWidgetProviders.kt", "schedule/vendor/FlymeLiveRenderer.kt", "schedule/vendor/LiveCard.kt", "schedule/vendor/VendorDiagnostics.kt", "schedule/vendor/VendorLiveContract.kt", "schedule/vendor/VendorLiveDispatcher.kt", "schedule/vendor/VivoLiveRenderer.kt", "schedule/vendor/XiaomiLiveRenderer.kt")
+        android_files = ("platform/AndroidNativeScheduleOwner.kt", "schedule/ScheduleLiveNotifications.kt", "schedule/ScheduleNativeEngine.kt", "schedule/ScheduleFlymeRefreshService.kt", "schedule/ScheduleReceivers.kt", "schedule/ScheduleWidgetProviders.kt", "schedule/vendor/FlymeLiveRenderer.kt", "schedule/vendor/LiveCard.kt", "schedule/vendor/VendorDiagnostics.kt", "schedule/vendor/VendorLiveContract.kt", "schedule/vendor/VendorLiveDispatcher.kt", "schedule/vendor/VivoLiveRenderer.kt", "schedule/vendor/XiaomiLiveRenderer.kt")
         for path in android_files:
             self.write(native + "/src/androidMain/kotlin/io/github/betterzslf/" + path, "package io.github.betterzslf." + path.rsplit("/", 1)[0].replace("/", ".") + "\n")
         resources = ("drawable/schedule_ic_notification.xml", "drawable/schedule_widget_background.xml", "layout/schedule_widget_next.xml", "layout/schedule_widget_today.xml", "raw/schedule_keep.xml", "values/schedule_colors.xml", "values/schedule_strings.xml", "values/schedule_styles.xml", "values-night/schedule_colors.xml", "xml/schedule_widget_today_info.xml", "xml/schedule_widget_next_info.xml", "drawable/schedule_live_end.xml", "drawable/schedule_live_progress_fill.xml", "drawable/schedule_live_progress_track.xml", "drawable/schedule_live_start.xml", "drawable/schedule_live_tracker.xml", "layout/schedule_flyme_capsule.xml", "layout/schedule_live_card.xml", "values/schedule_live_colors.xml", "values-night/schedule_live_colors.xml")
@@ -205,14 +205,18 @@ class ArchitectureGuardTests(unittest.TestCase):
             self.write(native + "/src/androidMain/res/" + path, "<resources/>\n")
         receivers = ("ScheduleAlarmReceiver", "ScheduleDemoTickReceiver", "ScheduleLiveDismissReceiver", "ScheduleReconcileReceiver", "ScheduleTodayWidgetProvider", "ScheduleNextWidgetProvider")
         manifest = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
-        manifest += ''.join('<uses-permission android:name="android.permission.' + p + '" />' for p in ("POST_PROMOTED_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED"))
+        manifest += ''.join('<uses-permission android:name="android.permission.' + p + '" />' for p in ("POST_PROMOTED_NOTIFICATIONS", "SCHEDULE_EXACT_ALARM", "RECEIVE_BOOT_COMPLETED", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_SPECIAL_USE"))
         manifest += '<application><activity android:name="io.github.betterzslf.schedule.ScheduleNotificationPermissionActivity" android:exported="false" />'
+        manifest += '<service android:name="io.github.betterzslf.schedule.ScheduleFlymeRefreshService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started for one class" /></service>'
         manifest += ''.join('<receiver android:name="io.github.betterzslf.schedule.' + r + '" android:exported="false" />' for r in receivers) + '</application></manifest>\n'
         self.write(native + "/src/androidMain/AndroidManifest.xml", manifest)
         self.write("platform/android-host/src/main/AndroidManifest.xml", '<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application/></manifest>\n')
         self.write("platform/storage/src/androidMain/kotlin/io/github/betterzslf/platform/AndroidEncryptedStorage.kt", "package io.github.betterzslf.platform\nimport io.github.betterzslf.core.storage.KeyValueStore\nimport android.content.Context\nfun newAndroidEncryptedStore(context: Context): KeyValueStore = EncryptedStore(context.applicationContext)\nprivate class EncryptedStore(context: Context) : KeyValueStore\n")
         for name in ("ScheduleRuntime", "ScheduleState", "SchedulePersistence"):
             self.write("feature/schedule/runtime" + ROOT + "feature/schedule/runtime/" + name + ".kt", "package io.github.betterzslf.feature.schedule.runtime\n" + ("internal " if name == "SchedulePersistence" else "") + "class " + name + "\n")
+        # The real schedule UI files copied by this fixture use this existing read-only extension.
+        self.append("feature/schedule/runtime" + ROOT + "feature/schedule/runtime/ScheduleState.kt",
+                    "fun ScheduleState.atServiceHours(nowMillis: Long): ScheduleState = this\n")
         self.write("core/run-model" + ROOT + "feature/run/RunCheckpoint.kt", "package io.github.betterzslf.feature.run\nclass RunCheckpoint\n")
         self.write("core/run-model" + ROOT + "platform/RunMapCoordinateSystem.kt", "package io.github.betterzslf.platform\nenum class RunMapCoordinateSystem { GCJ02 }\n")
         for filename in ("RunPreviewSource.kt", "RunPreviewContext.kt"):
@@ -689,6 +693,16 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write("shared" + ROOT + "schedule/vendor/VendorLivePolicy.kt", "package io.github.betterzslf.schedule.vendor\ninternal object VendorLivePolicy\n")
         self.assertIn("legacy_moved_source", self.codes())
         self.assertIn("duplicate_declaration", self.codes())
+
+    def test_flyme_refresh_service_cannot_be_exported_or_claim_an_unrelated_type(self):
+        path = "platform/schedule-native/src/androidMain/AndroidManifest.xml"
+        original = (self.root / path).read_text(encoding="utf-8")
+        for replacement in ('android:exported="true" android:foregroundServiceType="specialUse"',
+                            'android:exported="false" android:foregroundServiceType="dataSync"',
+                            'android:exported="false" android:foregroundServiceType="specialUse" android:process=":other"'):
+            with self.subTest(replacement=replacement):
+                self.write(path, original.replace('android:exported="false" android:foregroundServiceType="specialUse"', replacement))
+                self.assertIn("schedule_manifest_contract", self.codes())
 
     def test_schedule_runtime_native_and_storage_gradle_edges_cannot_reverse_or_reenter_network(self):
         for module, dependency in (("feature/schedule/runtime", ":core:network-session"), ("platform/schedule-native", ":shared"), ("core/storage", ":core:text"), ("platform/storage", ":core:network-session")):

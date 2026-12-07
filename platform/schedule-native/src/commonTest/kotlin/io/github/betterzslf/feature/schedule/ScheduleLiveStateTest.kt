@@ -121,19 +121,6 @@ class ScheduleLiveStateTest {
         assertEquals(1L, scheduleLiveMinutes(1_000L))
     }
 
-    @Test fun flymeClockUsesTheBellRatherThanAPostedMinute() {
-        val bell = at(10)
-        val postedAt = at(9, 54) + 59_000L
-        val elapsedAtPost = 123_000L
-        assertEquals(6L, scheduleLiveMinutes(bell - postedAt))
-        val base = assertNotNull(scheduleLiveCountdownBase(bell, postedAt, elapsedAtPost))
-        // At the first moment the lock screen says 09:55, the SAME payload has five minutes left.
-        assertEquals(300_000L, base - (elapsedAtPost + 1_000L))
-        assertEquals(base, scheduleLiveCountdownBase(bell, postedAt + 1_000L, elapsedAtPost + 1_000L))
-        assertNull(scheduleLiveCountdownBase(bell, bell, elapsedAtPost + 301_000L))
-        assertNull(scheduleLiveCountdownBase(bell, bell + 1L, elapsedAtPost + 301_001L))
-    }
-
     @Test fun inClassTextNeverShowsZeroMinutes() {
         val lecture = block(start = at(8), end = at(9))
         val almostOver = scheduleLiveState(listOf(lecture), at(8, 59) + 30_000L)

@@ -21,18 +21,18 @@ import io.github.betterzslf.platform.ScheduleVendor
  */
 internal object VendorDiagnostics {
 
-    /** The one-shot demo uses an actual deadline so the expanded countdown can be tested. */
+    /** One representative minute snapshot, expiring at the synthetic bell. */
     fun runDemoCard(context: Context, longCapsule: Boolean): Boolean {
         val state = mockState(Schedule.LIVE_TEST_COURSE).let {
             it.copy(endsAtMillis = System.currentTimeMillis() + 33L * 60_000L)
         }
-        return publish(context, state, DEMO_ID, state.courseName, longCapsule, liveCountdown = true)
+        return publish(context, state, DEMO_ID, state.courseName, longCapsule, useProductionPayload = true)
     }
 
     /** The between-classes card, so its amber styling can be compared with the blue one. */
     fun runBreakCard(context: Context, longCapsule: Boolean): Boolean {
         val state = mockBreakState(Schedule.LIVE_TEST_NEXT_COURSE)
-        return publish(context, state, BREAK_ID, state.courseName, longCapsule, liveCountdown = true)
+        return publish(context, state, BREAK_ID, state.courseName, longCapsule, useProductionPayload = true)
     }
 
     /**
@@ -199,7 +199,7 @@ internal object VendorDiagnostics {
         id: Int,
         label: String,
         longCapsule: Boolean,
-        liveCountdown: Boolean = false,
+        useProductionPayload: Boolean = false,
     ): Boolean {
         val flyme = FlymeLiveRenderer()
         if (!flyme.isSupported(context)) {
@@ -219,7 +219,7 @@ internal object VendorDiagnostics {
             withCapsuleRemoteView = true,
             withContentRemoteView = true,
             longCapsule = longCapsule,
-            liveCountdown = liveCountdown,
+            useProductionPayload = useProductionPayload,
         )
     }
 

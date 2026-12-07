@@ -759,9 +759,6 @@ object AppText {
         fun liveUntil(clock: String) = "到 $clock"
         fun liveStartsIn(minutes: Long) = "${minutes.coerceAtLeast(0)} 分钟后开始"
         fun liveAt(clock: String) = "$clock 开始"
-        const val LIVE_COUNTDOWN_START_FORMAT = "%1\$s 后开始"
-        const val LIVE_COUNTDOWN_END_FORMAT = "剩余 %1\$s"
-        fun liveFlymeDeadline(clock: String, betweenClasses: Boolean) = if (betweenClasses) "${clock}上课" else "${clock}下课"
         const val LIVE_CHANNEL_DESCRIPTION = "上课期间的常驻通知；Android 16 及以上会显示为实况通知。"
         /**
          * Vendor-private island notification channels. These are separate from the standard live
@@ -807,7 +804,6 @@ object AppText {
         /** Capsule wording switch, for ROMs whose pill is wide enough for the phrase. */
         const val CAPSULE_TEXT_TITLE = "胶囊显示课程名"
         const val CAPSULE_TEXT_SUMMARY = "开启后胶囊显示「数据结构 · 33分」，关闭只显示「33分」。部分机型胶囊较窄会被截断，可按实际效果选择。"
-        const val CAPSULE_FLYME_TEXT_SUMMARY = "Flyme 胶囊显示上下课时刻，例如「10:00上课」；开启后加上课程名。展开卡片可看实时倒计时。"
         /** Shown when the capsule wording cannot be stored, so the switch is not silently inert. */
         const val CAPSULE_TEXT_UNSAVED = "暂时无法保存：请先绑定教务账号。"
 

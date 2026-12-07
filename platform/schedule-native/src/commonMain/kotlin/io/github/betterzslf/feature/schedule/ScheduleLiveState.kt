@@ -75,10 +75,6 @@ data class ScheduleLiveState(
 fun scheduleLiveMinutes(remainingMillis: Long): Long =
     if (remainingMillis <= 0L) 0L else (remainingMillis - 1L) / 60_000L + 1L
 
-/** Convert the wall-clock bell to the host chronometer's monotonic clock. No timer for an expired phase. */
-internal fun scheduleLiveCountdownBase(deadlineMillis: Long, wallMillis: Long, elapsedMillis: Long): Long? =
-    (deadlineMillis - wallMillis).takeIf { it > 0L }?.let { elapsedMillis + it }
-
 /**
  * Chip text for the promoted-ongoing compact view. Android suggests <= 7 characters for
  * `setShortCriticalText`; clamping here keeps the number readable instead of letting the

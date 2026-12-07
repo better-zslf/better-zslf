@@ -63,7 +63,7 @@ data class ScheduleNativePublication(
      */
     val displayTeachers: Map<String, String> = emptyMap(),
     /**
-     * Whether the vendor capsule should show the course name beside the next bell or countdown.
+     * Whether the vendor capsule should show the course name beside the minutes.
      *
      * Display-only, like [displayTeachers]: which form fits depends on the ROM's pill width, so it
      * is a user preference rather than something the platform decides.

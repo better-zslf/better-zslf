@@ -30,11 +30,37 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
-    fun onlyFlymePayloadRequestsWakeupAndItsNativeFallbackDoesNot() {
+    fun onlyAPostedFlymePayloadRequestsIdleRedrawNotItsNativeFallback() {
         for (vendor in ScheduleVendor.entries) {
-            assertEquals(vendor == ScheduleVendor.MEIZU, scheduleNativeLiveProgressNeedsWakeup(vendor, vendorPosted = true))
-            assertEquals(false, scheduleNativeLiveProgressNeedsWakeup(vendor, vendorPosted = false))
+            assertEquals(vendor == ScheduleVendor.MEIZU, scheduleNativeLiveUsesIdleRedraw(vendor, vendorPosted = true))
+            assertEquals(false, scheduleNativeLiveUsesIdleRedraw(vendor, vendorPosted = false))
         }
+    }
+
+    @Test
+    fun flymeUsesOneIdleWakeForTheMinuteAndThenForTheBell() {
+        val day = listOf(morning, next)
+        fun plan(now: Long) = scheduleNativeRedrawPlan(scheduleNativeLiveRefresh(day, now), null,
+            livePosted = true, flymeIdleRedraw = true)
+        val minute = at("2026-12-02T00:05:00Z")
+        assertEquals(ScheduleNativeRedrawPlan(minute, null), plan(minute - 6_000L))
+        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, null), plan(morning.endsAtMillis - 10_000L))
+        assertEquals(ScheduleNativeRedrawPlan(at("2026-12-02T00:46:00Z"), null), plan(morning.endsAtMillis))
+    }
+
+    @Test
+    fun noPostedFlymeCardMeansNoIdleMinuteAndStandardProgressStaysPassive() {
+        val day = listOf(morning, next)
+        val now = at("2026-12-02T00:04:27Z")
+        val refresh = scheduleNativeLiveRefresh(day, now)
+        val minute = at("2026-12-02T00:05:00Z")
+        val earlierWidgetBoundary = now + 4_000L
+        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, minute),
+            scheduleNativeRedrawPlan(refresh, null, livePosted = true, flymeIdleRedraw = false))
+        assertEquals(ScheduleNativeRedrawPlan(morning.endsAtMillis, null),
+            scheduleNativeRedrawPlan(refresh, null, livePosted = false, flymeIdleRedraw = false))
+        assertEquals(ScheduleNativeRedrawPlan(earlierWidgetBoundary, null),
+            scheduleNativeRedrawPlan(refresh, earlierWidgetBoundary, livePosted = true, flymeIdleRedraw = true))
     }
 
     @Test

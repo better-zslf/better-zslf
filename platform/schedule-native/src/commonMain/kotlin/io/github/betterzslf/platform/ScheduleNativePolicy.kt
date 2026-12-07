@@ -47,9 +47,21 @@ internal fun scheduleNativeRedact(value: ScheduleNativePublication): ScheduleNat
 
 internal data class ScheduleNativeLiveRefresh(val transitionAtMillis: Long?, val progressAtMillis: Long?)
 
-/** Flyme's snapshot progress bar needs a redraw; its expanded countdown has its own clock. */
-internal fun scheduleNativeLiveProgressNeedsWakeup(vendor: ScheduleVendor, vendorPosted: Boolean): Boolean =
+/** A posted Flyme minute snapshot must be replaced even when the screen is idle. */
+internal fun scheduleNativeLiveUsesIdleRedraw(vendor: ScheduleVendor, vendorPosted: Boolean): Boolean =
     vendor == ScheduleVendor.MEIZU && vendorPosted
+
+internal data class ScheduleNativeRedrawPlan(val wakeAtMillis: Long?, val passiveAtMillis: Long?)
+
+internal fun scheduleNativeRedrawPlan(
+    live: ScheduleNativeLiveRefresh?, widgetOrReminderBoundary: Long?, livePosted: Boolean, flymeIdleRedraw: Boolean,
+): ScheduleNativeRedrawPlan {
+    val minute = live?.progressAtMillis.takeIf { livePosted }
+    // Match the pre-module Flyme implementation: wake for the earliest minute or phase transition,
+    // not two competing idle alarms. Other renderers still use passive progress updates.
+    val wake = listOfNotNull(live?.transitionAtMillis, widgetOrReminderBoundary, minute.takeIf { flymeIdleRedraw }).minOrNull()
+    return ScheduleNativeRedrawPlan(wake, minute.takeUnless { flymeIdleRedraw })
+}
 
 /** Live cards have their own wake-up even when both reminders and widgets are off. */
 internal fun scheduleNativeLiveRefresh(

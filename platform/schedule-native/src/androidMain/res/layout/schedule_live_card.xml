@@ -38,6 +38,7 @@
             android:textSize="17sp"
             android:textStyle="bold" />
 
+        <!-- Use the same minute snapshot as the capsule; no independent seconds clock. -->
         <TextView
             android:id="@+id/schedule_live_status"
             android:layout_width="wrap_content"
@@ -46,18 +47,6 @@
             android:maxLines="1"
             android:textSize="14sp"
             android:textStyle="bold" />
-
-        <!-- Production Flyme cards tick in the host process; other vendors and scripted demos
-             keep the snapshot TextView. Both modes reuse the same layout and detail columns. -->
-        <Chronometer
-            android:id="@+id/schedule_live_countdown"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:maxLines="1"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            android:visibility="gone" />
     </LinearLayout>
 
     <!--

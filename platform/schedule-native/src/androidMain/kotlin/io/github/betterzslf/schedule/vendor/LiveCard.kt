@@ -34,29 +34,15 @@ internal object LiveCard {
     /** Amber during a break; a break is not an alarm, so not red. */
     val ACCENT_BREAK: Int = 0xFFFFB020.toInt()
 
-    /** Pass the monotonic base only where the host is meant to tick the production countdown. */
-    fun build(context: Context, data: VendorLiveData, countdownBase: Long? = null): RemoteViews? {
+    fun build(context: Context, data: VendorLiveData): RemoteViews? {
         val ids = Ids.resolve(context) ?: return null
         return RemoteViews(context.packageName, ids.layout).apply {
             setTextViewText(ids.title, data.courseName.ifBlank { data.title })
 
             val inClass = !data.betweenClasses
-            val accent = if (inClass) ACCENT_IN_CLASS else ACCENT_BREAK
-            if (countdownBase == null) {
-                setTextColor(ids.status, accent)
-                setTextViewText(ids.status, data.status)
-                setViewVisibility(ids.status, View.VISIBLE)
-                setViewVisibility(ids.countdown, View.GONE)
-            } else {
-                // SystemUI re-evaluates this against elapsedRealtime even if our process is asleep.
-                // The notification timeout and boundary alarm still own the actual phase change.
-                setViewVisibility(ids.status, View.GONE)
-                setTextColor(ids.countdown, accent)
-                setChronometerCountDown(ids.countdown, true)
-                val format = if (inClass) Schedule.LIVE_COUNTDOWN_END_FORMAT else Schedule.LIVE_COUNTDOWN_START_FORMAT
-                setChronometer(ids.countdown, countdownBase, format, true)
-                setViewVisibility(ids.countdown, View.VISIBLE)
-            }
+            // The card and capsule are one minute snapshot, as in the original Flyme layout.
+            setTextColor(ids.status, if (inClass) ACCENT_IN_CLASS else ACCENT_BREAK)
+            setTextViewText(ids.status, data.status)
 
             val progress = data.progress?.coerceIn(0f, 1f)
             if (progress == null) {
@@ -132,7 +118,6 @@ internal object LiveCard {
         val layout: Int,
         val title: Int,
         val status: Int,
-        val countdown: Int,
         val progressInClass: Int,
         val progressBreak: Int,
         val label1: Int, val value1: Int,
@@ -152,14 +137,14 @@ internal object LiveCard {
                 val layout = context.resources.getIdentifier("schedule_live_card", "layout", context.packageName)
                 val ids = Ids(
                     layout,
-                    id("schedule_live_title"), id("schedule_live_status"), id("schedule_live_countdown"),
+                    id("schedule_live_title"), id("schedule_live_status"),
                     id("schedule_live_progress"), id("schedule_live_progress_break"),
                     id("schedule_live_label_1"), id("schedule_live_value_1"),
                     id("schedule_live_label_2"), id("schedule_live_value_2"),
                     id("schedule_live_label_3"), id("schedule_live_value_3"),
                 )
                 if (layout == 0) return null
-                val all = listOf(ids.title, ids.status, ids.countdown, ids.progressInClass, ids.progressBreak,
+                val all = listOf(ids.title, ids.status, ids.progressInClass, ids.progressBreak,
                     ids.label1, ids.value1, ids.label2, ids.value2, ids.label3, ids.value3)
                 return if (all.any { it == 0 }) null else ids
             }

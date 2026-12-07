@@ -36,8 +36,9 @@ import io.github.betterzslf.platform.scheduleNativeDeliveryDue
 import io.github.betterzslf.platform.scheduleNativeDueArmedIds
 import io.github.betterzslf.platform.ScheduleNativeReminderPlan
 import io.github.betterzslf.platform.scheduleNativeFutureReminders
-import io.github.betterzslf.platform.scheduleNativeLiveProgressNeedsWakeup
 import io.github.betterzslf.platform.scheduleNativeLiveRefresh
+import io.github.betterzslf.platform.scheduleNativeLiveUsesIdleRedraw
+import io.github.betterzslf.platform.scheduleNativeRedrawPlan
 import io.github.betterzslf.platform.scheduleNativeRedact
 import io.github.betterzslf.platform.scheduleNativeRevisionValid
 import io.github.betterzslf.schedule.vendor.FlymeLiveRenderer
@@ -253,7 +254,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         // the latest wall clock, not the time captured before all that work.
         val liveNow = System.currentTimeMillis()
         var livePosted = false
-        var wakeForLiveProgress = false
+        var flymeIdleRedraw = false
         lastColumnsTrace = "no active card"
         if (livePublication != null) {
             val liveBlocks = liveBlocksFor(projection, liveNow)
@@ -263,7 +264,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             }
             val vendorClaimed = liveState != null && vendorLive.publish(
                 context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = liveNow)
-            wakeForLiveProgress = scheduleNativeLiveProgressNeedsWakeup(capability.vendor, vendorClaimed)
+            flymeIdleRedraw = scheduleNativeLiveUsesIdleRedraw(capability.vendor, vendorClaimed)
             if (!vendorClaimed) vendorLive.cancel(context)
             livePosted = if (liveState == null || vendorClaimed) {
                 liveNotifications.withdrawCard()
@@ -288,23 +289,19 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val widgetOrReminderBoundary = if (ScheduleWidgets.hasWidgets(context) || canRemind) {
             scheduleNextBoundaryMillis(projection.occurrences, now)
         } else null
-        val boundary = listOfNotNull(liveRefresh?.transitionAtMillis, widgetOrReminderBoundary).minOrNull()
-        // Reserve Android's allow-while-idle quota for phase transitions/reminders. Flyme's ratio
-        // bar is still a snapshot; the host now advances the countdown independently, so even if
-        // Doze defers this cosmetic refresh the time remains correct.
-        if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, boundary, capability.exactAlarmsAllowed,
-                RedrawDelivery.BOUNDARY, rearm)) success = false
-        val progressDelivery = if (wakeForLiveProgress) RedrawDelivery.FLYME_PROGRESS else RedrawDelivery.PASSIVE_PROGRESS
-        if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, liveRefresh?.progressAtMillis.takeIf { livePosted },
-                capability.exactAlarmsAllowed, progressDelivery, rearm)) success = false
-        setScreenOnRefresh(wakeForLiveProgress)
+        val redraw = scheduleNativeRedrawPlan(liveRefresh, widgetOrReminderBoundary, livePosted, flymeIdleRedraw)
+        if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, redraw.wakeAtMillis, capability.exactAlarmsAllowed,
+                RedrawDelivery.WAKE_WHILE_IDLE, rearm)) success = false
+        if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, redraw.passiveAtMillis,
+                capability.exactAlarmsAllowed, RedrawDelivery.PASSIVE_PROGRESS, rearm)) success = false
+        setScreenOnRefresh(flymeIdleRedraw)
         needsRearm = !success
         return success
     }
 
     private var screenOnReceiver: BroadcastReceiver? = null
 
-    /** Best-effort visibility catch-up for the snapshot progress bar; not the countdown clock. */
+    /** Recompute both minute surfaces on screen-on if the OS deferred a refresh. */
     private fun setScreenOnRefresh(enabled: Boolean) {
         val registered = screenOnReceiver
         if (!enabled && registered != null) {
@@ -389,8 +386,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         alarms.cancel(operation); operation.cancel()
     }
     private enum class RedrawDelivery(val type: Int, val allowWhileIdle: Boolean) {
-        BOUNDARY(AlarmManager.RTC_WAKEUP, true),
-        FLYME_PROGRESS(AlarmManager.RTC_WAKEUP, false),
+        WAKE_WHILE_IDLE(AlarmManager.RTC_WAKEUP, true),
         PASSIVE_PROGRESS(AlarmManager.RTC, false),
     }
 

@@ -25,13 +25,31 @@ class LiveCardContractTest {
         )
     }
 
-    @Test fun flymeCapsuleShowsABellTimeRatherThanAStaleMinute() {
-        val start = AppText.Schedule.liveFlymeDeadline("10:00", betweenClasses = true)
-        val end = AppText.Schedule.liveFlymeDeadline("10:45", betweenClasses = false)
-        assertEquals("10:00上课", start)
-        assertEquals("10:45下课", end)
-        assertTrue(start.length <= 7 && end.length <= 7)
-        assertEquals("高等数学 · 10:00上课", AppText.Schedule.liveCapsulePhrase("高等数学", start))
+    @Test fun flymePreClassCardAndCapsuleUseTheHistoricalMinuteAtTheSameTick() {
+        val start = 10_000_000L
+        val state = ScheduleLiveState(ScheduleLivePhase.BEFORE_NEXT, "Synthetic course", "", null,
+            startsAtMillis = start, endsAtMillis = start + 45 * 60_000, chip = "older snapshot")
+        val before = assertNotNull(state.vendorMinuteCopy(start - (57 * 60_000 + 6_000)))
+        assertEquals("58 分钟后开始", before.status)
+        assertEquals("58分", before.chip)
+        assertEquals("高等数学 · 58分", AppText.Schedule.liveCapsulePhrase("高等数学", before.chip))
+        val updated = assertNotNull(state.vendorMinuteCopy(start - 57 * 60_000))
+        assertEquals("57 分钟后开始", updated.status)
+        assertEquals("57分", updated.chip)
+        assertEquals(start, updated.deadlineAtMillis)
+        assertNull(state.vendorMinuteCopy(start)) // No stale zero at the bell.
+    }
+
+    @Test fun inClassUsesTheEndBellAndRoundsBothMinuteLabelsUp() {
+        val end = 10_000_000L
+        val state = ScheduleLiveState(ScheduleLivePhase.IN_CLASS, "Synthetic course", "", 0.95f,
+            startsAtMillis = end - 45 * 60_000, endsAtMillis = end)
+        val lastMinute = assertNotNull(state.vendorMinuteCopy(end - 6_000))
+        assertEquals("剩余 1 分钟", lastMinute.status)
+        assertEquals("1分", lastMinute.chip)
+        assertEquals(end, lastMinute.deadlineAtMillis)
+        assertNull(state.vendorMinuteCopy(end + 1))
+        assertNull(state.copy(phase = ScheduleLivePhase.NONE).vendorMinuteCopy(end - 6_000))
     }
 
     @Test fun theStateCarriesEveryFieldTheCardDraws() {

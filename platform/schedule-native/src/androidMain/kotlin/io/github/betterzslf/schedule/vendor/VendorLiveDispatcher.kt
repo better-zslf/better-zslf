@@ -2,7 +2,6 @@ package io.github.betterzslf.schedule.vendor
 
 import android.app.NotificationManager
 import android.content.Context
-import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.MAX_BREAK_WINDOW_MILLIS
 import io.github.betterzslf.feature.schedule.ScheduleLiveState
@@ -48,7 +47,8 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
         capsuleLongText: Boolean = false,
         nowMillis: Long,
     ): Boolean {
-        if (!state.active || vendor !in claimedVendors()) return false
+        if (vendor !in claimedVendors()) return false
+        val minuteCopy = state.vendorMinuteCopy(nowMillis) ?: return false
         val renderer = renderers.firstOrNull { runCatching { it.isSupported(context) }.getOrDefault(false) }
             ?: return false
         val delivered = runCatching {
@@ -61,7 +61,7 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
                 // shows all three; the vendor card draws the room in its own column and the clock in
                 // another, so reusing the concatenation put "3-102 · 10 分钟后开始 · 08:00 开始" on one
                 // line beside the title, overflowing at larger font scales.
-                status = shortStatus(state, nowMillis),
+                status = minuteCopy.status,
                 // A break before the day's first class has no measured start, so the state publishes
                 // no fraction and the card drew no bar at all -- which read as a broken card rather
                 // than as "no denominator". The card still shows a bar there, using the same
@@ -72,8 +72,8 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
                     if (remaining <= 0L) 1f
                     else (1f - (remaining.toFloat() / MAX_BREAK_WINDOW_MILLIS.toFloat())).coerceIn(0.02f, 1f)
                 } else null,
-                chip = state.chip,
-                deadlineAtMillis = if (state.phase == ScheduleLivePhase.IN_CLASS) state.endsAtMillis else state.startsAtMillis,
+                chip = minuteCopy.chip,
+                deadlineAtMillis = minuteCopy.deadlineAtMillis,
                 teacher = state.teacher,
                 room = state.location,
                 periodText = state.periodText,
@@ -91,22 +91,6 @@ internal class VendorLiveDispatcher(private val renderers: List<VendorLiveRender
         active = renderer
         checkedColdCancellation = true
         return true
-    }
-
-    /**
-     * Countdown alone: the room and the clock already have their own columns on the card.
-     *
-     * Computed from the deadline rather than parsed out of the chip text, because the chip is
-     * truncated for the pill ("33分") while the card can afford the full wording.
-     */
-    private fun shortStatus(state: ScheduleLiveState, now: Long): String {
-        val deadline = if (state.phase == ScheduleLivePhase.IN_CLASS) state.endsAtMillis else state.startsAtMillis
-        val minutes = io.github.betterzslf.feature.schedule.scheduleLiveMinutes(deadline - now)
-        return if (state.phase == ScheduleLivePhase.IN_CLASS) {
-            AppText.Schedule.liveRemaining(minutes)
-        } else {
-            AppText.Schedule.liveStartsIn(minutes)
-        }
     }
 
     fun cancel(context: Context) {

@@ -18,7 +18,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
-import android.os.SystemClock
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.text.AppText.NativeSchedule
 import io.github.betterzslf.feature.schedule.ScheduleLiveBlock
@@ -26,7 +25,6 @@ import io.github.betterzslf.feature.schedule.scheduleNextBoundaryMillis
 import io.github.betterzslf.feature.schedule.scheduleOccurrences
 import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import io.github.betterzslf.platform.ScheduleNativeCapabilities
-import io.github.betterzslf.platform.ScheduleNativeFlymeTarget
 import io.github.betterzslf.platform.ScheduleNativeOccurrence
 import io.github.betterzslf.platform.ScheduleNativeOpenRequest
 import io.github.betterzslf.platform.ScheduleNativeProgressDelivery
@@ -38,35 +36,30 @@ import io.github.betterzslf.platform.scheduleNativeCanPublish
 import io.github.betterzslf.platform.scheduleNativeCoveredReminder
 import io.github.betterzslf.platform.scheduleNativeDeliveryDue
 import io.github.betterzslf.platform.scheduleNativeDueArmedIds
-import io.github.betterzslf.platform.scheduleNativeFlymeTarget
 import io.github.betterzslf.platform.scheduleNativeFutureReminders
 import io.github.betterzslf.platform.scheduleNativeLiveRefresh
-import io.github.betterzslf.platform.scheduleNativeNextMinute
 import io.github.betterzslf.platform.scheduleNativeProgressDelivery
 import io.github.betterzslf.platform.scheduleNativeRedrawPlan
 import io.github.betterzslf.platform.scheduleNativeRedact
 import io.github.betterzslf.platform.scheduleNativeRevisionValid
 import io.github.betterzslf.schedule.vendor.FlymeLiveRenderer
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.UUID
 
 private const val DAY = 86_400_000L
 private const val FUTURE_DAYS = 14L
 private const val SCHEDULE_LIVE_PROGRESS_PATH = "live-progress"
 private const val MAX_ALARMS = 128
 private const val CHANNEL = "schedule_lessons_v1"
+private const val RETIRED_REFRESH_CHANNEL = "schedule_flyme_background_v1"
 private const val TAG_PREFIX = "schedule.lesson:"
 internal const val SCHEDULE_URI_SCHEME = "better-zslf-schedule"
 internal const val SCHEDULE_OPEN_PATH = "open"
 internal const val SCHEDULE_ALARM_PATH = "remind"
 internal const val SCHEDULE_RECONCILE_PATH = "reconcile"
-internal const val SCHEDULE_STOP_FLYME_PATH = "stop-flyme"
 
 @Serializable
 internal data class ScheduleAlarmRecord(val id: String, val triggerAtMillis: Long, val exact: Boolean)
@@ -115,6 +108,16 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
     private val mutableOpenRequests = MutableStateFlow<ScheduleNativeOpenRequest?>(null)
     val openRequests = mutableOpenRequests.asStateFlow()
 
+    init {
+        // Android keeps channels across upgrades even after the service that owned them is gone.
+        // Drop only the retired status channel; do not touch the settings of lesson or live cards.
+        runCatching {
+            if (notifications.getNotificationChannel(RETIRED_REFRESH_CHANNEL) != null) {
+                notifications.deleteNotificationChannel(RETIRED_REFRESH_CHANNEL)
+            }
+        }
+    }
+
     private fun load(): ScheduleNativeStoredState = runCatching {
         val raw = preferences.getString("state", null) ?: return@runCatching ScheduleNativeStoredState()
         if (raw.length > 2_000_000) return@runCatching ScheduleNativeStoredState()
@@ -159,8 +162,6 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
                 runCatching { notifications.canPostPromotedNotifications() }.getOrDefault(false)
             } else false,
             lastCardPromotable = liveNotifications.lastCardPromotable,
-            flymeBackgroundAvailable = flymeTarget != null && appNotificationsAllowed(),
-            flymeBackgroundRunning = flymeRun != null,
         )
     }
 
@@ -208,7 +209,6 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val previous = state
         val next = ScheduleNativeStoredState(ownerRevision = ownerRevision, status = status)
         state = next
-        updateFlymeTarget(null, System.currentTimeMillis())
         if (ownerRevision == null || mutableOpenRequests.value?.ownerRevision != ownerRevision) mutableOpenRequests.value = null
         previous.alarms.forEach { cancelAlarm(it.id, previous.ownerRevision) }
         cancelRedraw(SCHEDULE_RECONCILE_PATH)
@@ -268,7 +268,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val liveNow = System.currentTimeMillis()
         var livePosted = false
         var coveredReminder: String? = null
-        var flymeTargetForPost: ScheduleNativeFlymeTarget? = null
+        var flymePosted = false
         lastColumnsTrace = "no active card"
         if (livePublication != null) {
             val liveBlocks = liveBlocksFor(projection, liveNow)
@@ -278,10 +278,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             }
             val vendorClaimed = liveState != null && vendorLive.publish(
                 context, liveState, capability.vendor, capsuleLongText = livePublication.capsuleLongText, nowMillis = liveNow)
-            if (vendorClaimed && capability.vendor == ScheduleVendor.MEIZU && liveState != null) {
-                flymeTargetForPost = scheduleNativeFlymeTarget(livePublication.ownerRevision, projection.occurrences, liveState)
-                flymePostedMinute = liveNow / 60_000L
-            }
+            flymePosted = vendorClaimed && capability.vendor == ScheduleVendor.MEIZU
             if (!vendorClaimed) vendorLive.cancel(context)
             livePosted = if (liveState == null || vendorClaimed) {
                 liveNotifications.withdrawCard()
@@ -308,8 +305,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
                 }
             }
         } else cancelLessonNotifications()
-        updateFlymeTarget(flymeTargetForPost, liveNow)
-        setScreenOnRefresh(flymeTargetForPost != null)
+        setScreenOnRefresh(flymePosted)
         val liveRefresh = if (livePublication != null) scheduleNativeLiveRefresh(projection.occurrences, liveNow) else null
         val widgetOrReminderBoundary = if (ScheduleWidgets.hasWidgets(context) || canRemind) {
             scheduleNextBoundaryMillis(projection.occurrences, now)
@@ -320,7 +316,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, redraw.boundaryAtMillis, capability.exactAlarmsAllowed,
                 RedrawDelivery.BOUNDARY, rearm)) success = false
         val delivery = when (scheduleNativeProgressDelivery(
-            capability.vendor, flymeTargetForPost != null, capability.exactAlarmsAllowed, flymeRun != null,
+            capability.vendor, flymePosted, capability.exactAlarmsAllowed,
         )) {
             ScheduleNativeProgressDelivery.PASSIVE -> RedrawDelivery.PASSIVE_PROGRESS
             ScheduleNativeProgressDelivery.FLYME_WAKE -> RedrawDelivery.FLYME_PROGRESS
@@ -331,80 +327,6 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         if (!ScheduleWidgets.update(context, projection)) success = false
         needsRearm = !success
         return success
-    }
-
-    private class FlymeRun(val token: String, val target: ScheduleNativeFlymeTarget, val expiresElapsed: Long) {
-        val ended = CompletableDeferred<Unit>()
-    }
-    private var flymeTarget: ScheduleNativeFlymeTarget? = null
-    private var flymeRun: FlymeRun? = null
-    private var flymePostedMinute = Long.MIN_VALUE
-
-    @Synchronized fun setFlymeBackgroundLive(enabled: Boolean): Boolean {
-        if (!enabled) {
-            finishFlymeBackground(flymeRun?.token ?: return true)
-            return true
-        }
-        if (flymeRun != null) return true
-        val now = System.currentTimeMillis()
-        val target = flymeTarget?.takeIf { it.endsAtMillis > now && it.ownerRevision == state.ownerRevision } ?: return false
-        return runCatching {
-            if (!appNotificationsAllowed() || !ScheduleFlymeRefreshService.ensureStatusChannel(context)) return false
-            val token = UUID.randomUUID().toString()
-            flymeRun = FlymeRun(token, target, SystemClock.elapsedRealtime() + target.endsAtMillis - now)
-            checkNotNull(context.startForegroundService(ScheduleFlymeRefreshService.intent(context).putExtra(
-                ScheduleFlymeRefreshService.EXTRA_TOKEN, token)))
-            reportFlymeBackground()
-            true
-        }.getOrElse {
-            stopFlymeRun()
-            false
-        }
-    }
-
-    @Synchronized fun flymeBackgroundEndSignal(token: String): Deferred<Unit>? =
-        flymeRun?.takeIf { it.token == token }?.ended
-
-    /** A non-sticky service may refresh only the class explicitly chosen by the current owner. */
-    @Synchronized fun flymeBackgroundDelay(token: String): Long? {
-        val run = flymeRun?.takeIf { it.token == token } ?: return null
-        if (state.ownerRevision != run.target.ownerRevision || state.status !in LIVE_STATUSES ||
-            !appNotificationsAllowed() || !ScheduleFlymeRefreshService.statusChannelAllowed(context)) return null
-        val now = System.currentTimeMillis()
-        if (now >= run.target.endsAtMillis || flymePostedMinute != now / 60_000L) reconcile()
-        if (flymeRun !== run) return null
-        val wall = System.currentTimeMillis()
-        val remaining = minOf(run.target.endsAtMillis - wall, run.expiresElapsed - SystemClock.elapsedRealtime())
-        if (remaining <= 0L) return null
-        return minOf(remaining, (scheduleNativeNextMinute(wall) - wall + 350L))
-    }
-
-    @Synchronized fun finishFlymeBackground(token: String) {
-        if (flymeRun?.token != token) return
-        stopFlymeRun()
-        // Resume the ordinary countdown's idle-capable alarm when the optional service stops.
-        ScheduleNativeWork.execute { reconcile() }
-    }
-
-    private fun stopFlymeRun() {
-        val run = flymeRun ?: return
-        flymeRun = null
-        // Signal rather than stopping a startForegroundService call that is still being delivered.
-        run.ended.complete(Unit)
-        reportFlymeBackground()
-    }
-
-    private fun updateFlymeTarget(target: ScheduleNativeFlymeTarget?, nowMillis: Long) {
-        flymeTarget = target
-        if (flymeRun?.target?.isCurrent(target, nowMillis) == false) stopFlymeRun()
-        reportFlymeBackground()
-    }
-
-    private fun reportFlymeBackground() {
-        mutableCapabilities.value = mutableCapabilities.value.copy(
-            flymeBackgroundAvailable = flymeTarget != null,
-            flymeBackgroundRunning = flymeRun != null,
-        )
     }
 
     private var screenOnReceiver: BroadcastReceiver? = null
@@ -445,10 +367,6 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val uri = intent.data ?: return
         if (uri.scheme != SCHEDULE_URI_SCHEME || uri.authority != context.packageName) return
         val parts = uri.pathSegments
-        if (parts.size == 2 && parts[0] == SCHEDULE_STOP_FLYME_PATH) {
-            finishFlymeBackground(parts[1])
-            return
-        }
         val path = parts.singleOrNull()
         if (path == SCHEDULE_RECONCILE_PATH || path == SCHEDULE_LIVE_PROGRESS_PATH) {
             // These PendingIntents are one-shot. A queued broadcast can outlive a wall-clock

@@ -46,24 +46,11 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
     }) { padding -> PageList(padding) {
         if (!native.supported) item("reminders-unsupported") { InfoBanner(AppText.Schedule.NATIVE_UNSUPPORTED, tone = UiTone.Neutral) }
         else {
-            if (capabilities.vendor == ScheduleVendor.MEIZU) {
-                if (needsFlymeExactAlarm) item("reminders-flyme-exact-alarm") { SchedulePanel {
-                    InfoBanner(AppText.Schedule.FLYME_EXACT_ALARM_HINT,
-                        title = AppText.Schedule.FLYME_EXACT_ALARM_TITLE, tone = UiTone.Warning)
-                    TextButton(AppText.Schedule.FLYME_EXACT_ALARM_ACTION, onClick = { request(native::openExactAlarmSettings) })
-                } }
-                item("reminders-flyme-background") { SchedulePanel {
-                    val running = capabilities.flymeBackgroundRunning
-                    val available = capabilities.flymeBackgroundAvailable
-                    var rejected by remember { mutableStateOf(false) }
-                    InfoBanner(AppText.Schedule.FLYME_BACKGROUND_HINT, title = AppText.Schedule.FLYME_BACKGROUND_TITLE,
-                        tone = UiTone.Neutral)
-                    if (!available && !running) Text(AppText.Schedule.FLYME_BACKGROUND_NO_CARD)
-                    TextButton(if (running) AppText.Schedule.FLYME_BACKGROUND_STOP else AppText.Schedule.FLYME_BACKGROUND_START,
-                        enabled = available || running, onClick = { rejected = !native.setFlymeBackgroundLive(!running) })
-                    if (rejected) InfoBanner(AppText.Schedule.ACTION_REQUEST_FAILED, tone = UiTone.Warning)
-                } }
-            }
+            if (needsFlymeExactAlarm) item("reminders-flyme-exact-alarm") { SchedulePanel {
+                InfoBanner(AppText.Schedule.FLYME_EXACT_ALARM_HINT,
+                    title = AppText.Schedule.FLYME_EXACT_ALARM_TITLE, tone = UiTone.Warning)
+                TextButton(AppText.Schedule.FLYME_EXACT_ALARM_ACTION, onClick = { request(native::openExactAlarmSettings) })
+            } }
             if (state.owner == null) item("reminders-owner") { InfoBanner(AppText.Schedule.OWNER_REQUIRED, tone = UiTone.Warning) }
             // Preview the ROM's notification even when reminders are off or no account is bound.
             item("reminders-live-test") { SchedulePanel {

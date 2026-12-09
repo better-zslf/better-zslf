@@ -6,8 +6,6 @@ import io.github.betterzslf.feature.schedule.scheduleLiveState
 import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
@@ -54,18 +52,16 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
-    fun flymeUsesIdleCapableProgressWithoutAServiceButOtherVendorsDoNot() {
+    fun flymeUsesAutomaticIdleCapableProgressWithExactAccessButOtherVendorsDoNot() {
         assertEquals(ScheduleNativeProgressDelivery.FLYME_IDLE,
-            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true, refreshingInService = false))
+            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true))
         assertEquals(ScheduleNativeProgressDelivery.FLYME_WAKE,
-            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true, refreshingInService = true))
-        assertEquals(ScheduleNativeProgressDelivery.FLYME_WAKE,
-            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = false, refreshingInService = false))
+            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = false))
         for (vendor in ScheduleVendor.entries) {
             assertEquals(ScheduleNativeProgressDelivery.PASSIVE,
-                scheduleNativeProgressDelivery(vendor, vendorPosted = false, exactAllowed = true, refreshingInService = false))
+                scheduleNativeProgressDelivery(vendor, vendorPosted = false, exactAllowed = true))
             if (vendor != ScheduleVendor.MEIZU) assertEquals(ScheduleNativeProgressDelivery.PASSIVE,
-                scheduleNativeProgressDelivery(vendor, vendorPosted = true, exactAllowed = true, refreshingInService = false))
+                scheduleNativeProgressDelivery(vendor, vendorPosted = true, exactAllowed = true))
         }
     }
 
@@ -86,28 +82,12 @@ class ScheduleNativeLiveRefreshTest {
     @Test
     fun identicalTitlesAndStartTimesStillCoverTheBlockActuallyChosen() {
         val ambiguous = morning.copy(id = "same-title-and-clock", endsAtMillis = morning.endsAtMillis + 60_000L)
-        val day = listOf(morning, ambiguous, next)
         // Exercise selection independently of the caller's occurrence ordering.
         val live = scheduleLiveState(listOf(ambiguous, morning).map {
             ScheduleLiveBlock(it.id, it.title, it.location, it.startsAtMillis, it.endsAtMillis)
         }, morning.startsAtMillis - 1L)
         assertEquals(ambiguous.id, scheduleNativeCoveredReminder(live, livePosted = true))
-        assertEquals(ambiguous.endsAtMillis, assertNotNull(scheduleNativeFlymeTarget("owner", day, live)).endsAtMillis)
-    }
 
-    @Test
-    fun flymeOptInSurvivesTheStartBellButNotTheEndOrOwnerChange() {
-        val day = listOf(morning, next)
-        fun target(now: Long, owner: String = "owner-a") = scheduleNativeFlymeTarget(owner, day, state(day, now))
-        val beforeBell = morning.startsAtMillis - 8 * 60_000L
-        val run = assertNotNull(target(beforeBell))
-        assertEquals(ScheduleNativeFlymeTarget("owner-a", morning.id, morning.endsAtMillis), run)
-        assertTrue(run.isCurrent(target(morning.startsAtMillis), morning.startsAtMillis))
-        assertTrue(run.isCurrent(target(morning.endsAtMillis - 1L), morning.endsAtMillis - 1L))
-        assertFalse(run.isCurrent(target(morning.endsAtMillis), morning.endsAtMillis))
-        assertFalse(run.isCurrent(target(beforeBell, "owner-b"), beforeBell))
-        assertFalse(run.isCurrent(null, beforeBell))
-        assertNull(target(next.endsAtMillis))
     }
 
     @Test

@@ -64,31 +64,17 @@ internal fun scheduleNativeCoveredReminder(live: ScheduleLiveState?, livePosted:
 internal enum class ScheduleNativeProgressDelivery { PASSIVE, FLYME_WAKE, FLYME_IDLE }
 
 internal fun scheduleNativeProgressDelivery(
-    vendor: ScheduleVendor, vendorPosted: Boolean, exactAllowed: Boolean, refreshingInService: Boolean,
+    vendor: ScheduleVendor, vendorPosted: Boolean, exactAllowed: Boolean,
 ): ScheduleNativeProgressDelivery = when {
     vendor != ScheduleVendor.MEIZU || !vendorPosted -> ScheduleNativeProgressDelivery.PASSIVE
     // Do not use the much smaller inexact idle budget for minute redraws. Bells and ordinary
-    // reminders can still use it. The opt-in service also does not need exact idle minute alarms.
-    !exactAllowed || refreshingInService -> ScheduleNativeProgressDelivery.FLYME_WAKE
+    // reminders can still use it.
+    !exactAllowed -> ScheduleNativeProgressDelivery.FLYME_WAKE
     // The legacy Flyme card depended on an idle-capable alarm before any service existed.
     else -> ScheduleNativeProgressDelivery.FLYME_IDLE
 }
 
-/** Background refresh is scoped to one local class, including its own pre-class countdown. */
-internal data class ScheduleNativeFlymeTarget(val ownerRevision: String, val occurrenceId: String, val endsAtMillis: Long) {
-    fun isCurrent(target: ScheduleNativeFlymeTarget?, nowMillis: Long): Boolean =
-        this == target && nowMillis < endsAtMillis
-}
-
-internal fun scheduleNativeFlymeTarget(
-    ownerRevision: String, occurrences: List<ScheduleNativeOccurrence>, live: ScheduleLiveState,
-): ScheduleNativeFlymeTarget? {
-    val id = live.occurrenceId ?: return null
-    val block = occurrences.firstOrNull { it.id == id } ?: return null
-    return ScheduleNativeFlymeTarget(ownerRevision, block.id, block.endsAtMillis)
-}
-
-internal fun scheduleNativeNextMinute(nowMillis: Long): Long = nowMillis - nowMillis.mod(60_000L) + 60_000L
+private fun scheduleNativeNextMinute(nowMillis: Long): Long = nowMillis - nowMillis.mod(60_000L) + 60_000L
 
 /** Live cards have their own wake-up even when both reminders and widgets are off. */
 internal fun scheduleNativeLiveRefresh(

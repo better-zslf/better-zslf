@@ -43,7 +43,6 @@ private class AndroidScheduleNativeBridge(private val context: Context) : Schedu
     override fun openExactAlarmSettings(): Boolean = start(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
         Uri.parse("package:" + context.packageName)))
     override fun openBatteryOptimizationSettings(): Boolean = start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-    override fun setFlymeBackgroundLive(enabled: Boolean): Boolean = engine.setFlymeBackgroundLive(enabled)
     /**
      * The promoted-notification grant screen.
      *

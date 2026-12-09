@@ -101,8 +101,6 @@ data class ScheduleNativeCapabilities(
      * notification shape being wrong.
      */
     val lastCardPromotable: Boolean = false,
-    val flymeBackgroundAvailable: Boolean = false,
-    val flymeBackgroundRunning: Boolean = false,
 )
 
 /**
@@ -124,8 +122,6 @@ interface ScheduleNativeBridge {
     fun openNotificationSettings(): Boolean
     fun openExactAlarmSettings(): Boolean
     fun openBatteryOptimizationSettings(): Boolean
-    /** Explicitly start/stop offline background refresh for the current Flyme class. */
-    fun setFlymeBackgroundLive(enabled: Boolean): Boolean = false
     /**
      * Open the system screen that grants promoted-notification access.
      *

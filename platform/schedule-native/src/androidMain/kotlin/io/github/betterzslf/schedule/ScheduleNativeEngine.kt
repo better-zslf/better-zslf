@@ -22,7 +22,6 @@ import android.os.SystemClock
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.core.text.AppText.NativeSchedule
 import io.github.betterzslf.feature.schedule.ScheduleLiveBlock
-import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.scheduleNextBoundaryMillis
 import io.github.betterzslf.feature.schedule.scheduleOccurrences
 import io.github.betterzslf.feature.schedule.scheduleTodayOccurrences
@@ -30,17 +29,20 @@ import io.github.betterzslf.platform.ScheduleNativeCapabilities
 import io.github.betterzslf.platform.ScheduleNativeFlymeTarget
 import io.github.betterzslf.platform.ScheduleNativeOccurrence
 import io.github.betterzslf.platform.ScheduleNativeOpenRequest
+import io.github.betterzslf.platform.ScheduleNativeProgressDelivery
 import io.github.betterzslf.platform.ScheduleNativePublication
+import io.github.betterzslf.platform.ScheduleNativeReminderPlan
 import io.github.betterzslf.platform.ScheduleNativeStatus
 import io.github.betterzslf.platform.ScheduleVendor
 import io.github.betterzslf.platform.scheduleNativeCanPublish
+import io.github.betterzslf.platform.scheduleNativeCoveredReminder
 import io.github.betterzslf.platform.scheduleNativeDeliveryDue
 import io.github.betterzslf.platform.scheduleNativeDueArmedIds
-import io.github.betterzslf.platform.ScheduleNativeReminderPlan
+import io.github.betterzslf.platform.scheduleNativeFlymeTarget
 import io.github.betterzslf.platform.scheduleNativeFutureReminders
 import io.github.betterzslf.platform.scheduleNativeLiveRefresh
-import io.github.betterzslf.platform.scheduleNativeFlymeTarget
 import io.github.betterzslf.platform.scheduleNativeNextMinute
+import io.github.betterzslf.platform.scheduleNativeProgressDelivery
 import io.github.betterzslf.platform.scheduleNativeRedrawPlan
 import io.github.betterzslf.platform.scheduleNativeRedact
 import io.github.betterzslf.platform.scheduleNativeRevisionValid
@@ -222,7 +224,9 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         reconcile()
     }
 
-    @Synchronized fun reconcile(force: Boolean = false): Boolean {
+    @Synchronized fun reconcile(force: Boolean = false): Boolean = reconcile(force, null)
+
+    private fun reconcile(force: Boolean, deliver: ScheduleAlarmRecord?): Boolean {
         val rearm = needsRearm || force
         val now = System.currentTimeMillis()
         val projection = view(now)
@@ -257,13 +261,13 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         val aliveIds = projection.occurrences.map { it.id }.toSet()
         val updated = state.copy(alarms = scheduled, deliveredIds = state.deliveredIds.filter { it in aliveIds }.takeLast(256))
         if (updated != state && !save(updated)) success = false
-        if (capability.notificationsGranted) refreshVisibleNotifications(projection) else cancelLessonNotifications()
         // Muting the one-shot reminder channel must not suppress the separate live card.
         val livePublication = publication?.takeIf { projection.status in LIVE_STATUSES && appNotificationsAllowed() }
         // Reminder bookkeeping can cross a bell. Resolve and schedule the live card from
         // the latest wall clock, not the time captured before all that work.
         val liveNow = System.currentTimeMillis()
         var livePosted = false
+        var coveredReminder: String? = null
         var flymeTargetForPost: ScheduleNativeFlymeTarget? = null
         lastColumnsTrace = "no active card"
         if (livePublication != null) {
@@ -285,17 +289,25 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             } else liveNotifications.post(liveState, livePublication.ownerRevision)
             val reason = if (vendorClaimed) "vendor=${capability.vendor}" else liveNotifications.lastReason
             liveDebug.value = "status=${projection.status} blocks=${liveBlocks.size} reason=$reason"
-            // A countdown must not retract a reminder before the lesson starts. Once its live card
-            // is up, only the corresponding in-class reminder is redundant, not the rest of today.
-            if (livePosted && liveState?.phase == ScheduleLivePhase.IN_CLASS) {
-                val covered = liveBlocks.firstOrNull { it.startsAtMillis == liveState.startsAtMillis && it.title == liveState.courseName }
-                if (covered != null) notifications.cancel(TAG_PREFIX + livePublication.ownerRevision + ":" + covered.id, 1)
-            }
+            // Restore the pre-class overlap guard without the old whole-day reminder sweep.
+            coveredReminder = scheduleNativeCoveredReminder(liveState, livePosted)
         } else {
             liveDebug.value = "skip status=${projection.status}"
             liveNotifications.withdrawCard()
             vendorLive.cancel(context)
         }
+        if (canRemind && publication != null) {
+            refreshVisibleNotifications(projection, coveredReminder)
+            // Decide coverage before notifying, not after an alert has already gone out. A muted or
+            // failed live renderer must not swallow a due reminder; another lesson keeps its alert.
+            if (deliver != null && deliver.id != coveredReminder) {
+                val occurrence = projection.occurrences.firstOrNull { it.id == deliver.id }
+                if (occurrence != null && scheduleNativeDeliveryDue(occurrence, deliver.triggerAtMillis,
+                        publication.reminderLeadMinutes, System.currentTimeMillis())) {
+                    postNotification(occurrence, publication.ownerRevision)
+                }
+            }
+        } else cancelLessonNotifications()
         updateFlymeTarget(flymeTargetForPost, liveNow)
         setScreenOnRefresh(flymeTargetForPost != null)
         val liveRefresh = if (livePublication != null) scheduleNativeLiveRefresh(projection.occurrences, liveNow) else null
@@ -303,11 +315,17 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             scheduleNextBoundaryMillis(projection.occurrences, now)
         } else null
         val redraw = scheduleNativeRedrawPlan(liveRefresh, widgetOrReminderBoundary, livePosted)
-        // Minute snapshots must not consume the allow-while-idle budget for real bells/reminders.
-        // Keep the one-shot progress alarm armed even while the user-started refresh is running.
+        // Keep a separate deadline alarm even when a minute redraw is delayed. Android still
+        // shares an idle quota across this app's alarms; this is not a minute-by-minute guarantee.
         if (!scheduleRedraw(SCHEDULE_RECONCILE_PATH, redraw.boundaryAtMillis, capability.exactAlarmsAllowed,
-                RedrawDelivery.WAKE_WHILE_IDLE, rearm)) success = false
-        val delivery = if (flymeTargetForPost != null) RedrawDelivery.FLYME_PROGRESS else RedrawDelivery.PASSIVE_PROGRESS
+                RedrawDelivery.BOUNDARY, rearm)) success = false
+        val delivery = when (scheduleNativeProgressDelivery(
+            capability.vendor, flymeTargetForPost != null, capability.exactAlarmsAllowed, flymeRun != null,
+        )) {
+            ScheduleNativeProgressDelivery.PASSIVE -> RedrawDelivery.PASSIVE_PROGRESS
+            ScheduleNativeProgressDelivery.FLYME_WAKE -> RedrawDelivery.FLYME_PROGRESS
+            ScheduleNativeProgressDelivery.FLYME_IDLE -> RedrawDelivery.FLYME_EXACT_IDLE_PROGRESS
+        }
         if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, redraw.progressAtMillis,
                 capability.exactAlarmsAllowed, delivery, rearm)) success = false
         if (!ScheduleWidgets.update(context, projection)) success = false
@@ -324,7 +342,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
 
     @Synchronized fun setFlymeBackgroundLive(enabled: Boolean): Boolean {
         if (!enabled) {
-            stopFlymeRun()
+            finishFlymeBackground(flymeRun?.token ?: return true)
             return true
         }
         if (flymeRun != null) return true
@@ -362,7 +380,10 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
     }
 
     @Synchronized fun finishFlymeBackground(token: String) {
-        if (flymeRun?.token == token) stopFlymeRun()
+        if (flymeRun?.token != token) return
+        stopFlymeRun()
+        // Resume the ordinary countdown's idle-capable alarm when the optional service stops.
+        ScheduleNativeWork.execute { reconcile() }
     }
 
     private fun stopFlymeRun() {
@@ -425,7 +446,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
         if (uri.scheme != SCHEDULE_URI_SCHEME || uri.authority != context.packageName) return
         val parts = uri.pathSegments
         if (parts.size == 2 && parts[0] == SCHEDULE_STOP_FLYME_PATH) {
-            if (flymeRun?.token == parts[1]) stopFlymeRun()
+            finishFlymeBackground(parts[1])
             return
         }
         val path = parts.singleOrNull()
@@ -449,8 +470,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             !scheduleNativeDeliveryDue(occurrence, record.triggerAtMillis, publication.reminderLeadMinutes, projection.nowMillis)) { reconcile(); return }
         // Persist delivery before posting. A replay never emits another alert for this continuous block.
         if (!save(state.copy(deliveredIds = (state.deliveredIds + id).distinct().takeLast(256)))) return
-        postNotification(occurrence, state.ownerRevision!!)
-        reconcile()
+        reconcile(force = false, deliver = record)
     }
 
     private fun view(now: Long): ScheduleNativeView {
@@ -479,8 +499,9 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return
         alarms.cancel(operation); operation.cancel()
     }
-    private enum class RedrawDelivery(val type: Int, val allowWhileIdle: Boolean) {
-        WAKE_WHILE_IDLE(AlarmManager.RTC_WAKEUP, true),
+    private enum class RedrawDelivery(val type: Int, val exactWhileIdle: Boolean) {
+        BOUNDARY(AlarmManager.RTC_WAKEUP, true),
+        FLYME_EXACT_IDLE_PROGRESS(AlarmManager.RTC_WAKEUP, true),
         FLYME_PROGRESS(AlarmManager.RTC_WAKEUP, false),
         PASSIVE_PROGRESS(AlarmManager.RTC, false),
     }
@@ -505,7 +526,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             var scheduledExactly = exact
             if (exact) {
                 try {
-                    if (delivery.allowWhileIdle) alarms.setExactAndAllowWhileIdle(type, timeMillis, operation)
+                    if (delivery.exactWhileIdle) alarms.setExactAndAllowWhileIdle(type, timeMillis, operation)
                     else alarms.setExact(type, timeMillis, operation)
                 } catch (_: SecurityException) {
                     // Access may change between canScheduleExactAlarms() and this binder call.
@@ -513,7 +534,9 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
                 }
             }
             if (!scheduledExactly) {
-                if (delivery.allowWhileIdle) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
+                // If exact access disappeared while arming, a minute update must not consume an
+                // inexact idle slot either. Only the boundary gets that fallback.
+                if (delivery == RedrawDelivery.BOUNDARY) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
                 else alarms.set(type, timeMillis, operation)
             }
             redrawAlarms[path] = RedrawAlarm(timeMillis, scheduledExactly, delivery)
@@ -543,11 +566,14 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
     }
     @Synchronized fun consumeOpenRequest() { mutableOpenRequests.value = null }
 
+    private fun reminderSummary(occurrence: ScheduleNativeOccurrence): String =
+        NativeSchedule.notificationSummary(ScheduleWidgets.clock(occurrence.startsAtMillis), occurrence.location)
+
     private fun postNotification(occurrence: ScheduleNativeOccurrence, revision: String) {
         ensureChannel()
         val icon = context.resources.getIdentifier("schedule_ic_notification", "drawable", context.packageName).takeIf { it != 0 }
             ?: android.R.drawable.ic_dialog_info
-        val text = NativeSchedule.notificationSummary(ScheduleWidgets.clock(occurrence.startsAtMillis), occurrence.location)
+        val text = reminderSummary(occurrence)
         val publicVersion = Notification.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(NativeSchedule.REMINDER_TITLE).setContentText(NativeSchedule.OPEN_COURSE).build()
         val notification = Notification.Builder(context, CHANNEL).setSmallIcon(icon).setContentTitle(occurrence.title)
             .setContentText(text).setContentIntent(openIntent(revision, occurrence.id)).setAutoCancel(true)
@@ -589,13 +615,21 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
      */
     fun liveCardTrace(): String = lastColumnsTrace
 
-    private fun refreshVisibleNotifications(view: ScheduleNativeView) {
+    private fun refreshVisibleNotifications(view: ScheduleNativeView, coveredReminder: String?) {
+        val prefix = TAG_PREFIX + (view.ownerRevision ?: "") + ":"
         notifications.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }.forEach { item ->
-            val prefix = TAG_PREFIX + (view.ownerRevision ?: "") + ":"
             val id = item.tag?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)
             val occurrence = view.occurrences.firstOrNull { it.id == id && it.endsAtMillis > view.nowMillis }
-            if (occurrence == null || view.publication?.remindersEnabled != true) notifications.cancel(item.tag, item.id)
-            else postNotification(occurrence, view.ownerRevision!!)
+            val note = item.notification
+            when {
+                occurrence == null || id == coveredReminder -> notifications.cancel(item.tag, item.id)
+                note.`when` != occurrence.startsAtMillis ||
+                    note.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() != occurrence.title ||
+                    note.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() != reminderSummary(occurrence) -> {
+                    // Repaint for a real timetable edit, not on every minute, alarm or screen-on.
+                    postNotification(occurrence, view.ownerRevision!!)
+                }
+            }
         }
     }
 }

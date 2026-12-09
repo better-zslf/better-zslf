@@ -30,6 +30,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
     val state = observed.atServiceHours(scheduleDisplayClock())
     val native = runtime.native
     val capabilities by native.capabilities.collectAsState()
+    val needsFlymeExactAlarm = capabilities.vendor == ScheduleVendor.MEIZU && !capabilities.exactAlarmsAllowed
     val scope = rememberCoroutineScope()
     var applying by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
@@ -46,7 +47,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
         if (!native.supported) item("reminders-unsupported") { InfoBanner(AppText.Schedule.NATIVE_UNSUPPORTED, tone = UiTone.Neutral) }
         else {
             if (capabilities.vendor == ScheduleVendor.MEIZU) {
-                if (!capabilities.exactAlarmsAllowed) item("reminders-flyme-exact-alarm") { SchedulePanel {
+                if (needsFlymeExactAlarm) item("reminders-flyme-exact-alarm") { SchedulePanel {
                     InfoBanner(AppText.Schedule.FLYME_EXACT_ALARM_HINT,
                         title = AppText.Schedule.FLYME_EXACT_ALARM_TITLE, tone = UiTone.Warning)
                     TextButton(AppText.Schedule.FLYME_EXACT_ALARM_ACTION, onClick = { request(native::openExactAlarmSettings) })
@@ -175,7 +176,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
                 ArrowPreference(AppText.Schedule.NOTIFICATION_PERMISSION,
                     summary = if (capabilities.notificationsGranted) AppText.Schedule.NATIVE_GRANTED else AppText.Schedule.NATIVE_BLOCKED,
                     onClick = { request { if (capabilities.notificationsGranted) native.openNotificationSettings() else native.requestNotificationPermission() } })
-                ArrowPreference(AppText.Schedule.EXACT_ALARM,
+                if (!needsFlymeExactAlarm) ArrowPreference(AppText.Schedule.EXACT_ALARM,
                     summary = if (capabilities.exactAlarmsAllowed) AppText.Schedule.NATIVE_GRANTED else AppText.Schedule.EXACT_DELAYED,
                     onClick = { request(native::openExactAlarmSettings) })
                 if (capabilities.batteryRestricted) ArrowPreference(AppText.Schedule.BATTERY_OPTIMIZATION,
@@ -190,7 +191,6 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
                     TextButton(AppText.Schedule.OPEN_SYSTEM_SETTINGS, onClick = { request(native::openNotificationSettings) })
                 }
             }
-            if (!capabilities.exactAlarmsAllowed) item("reminders-not-exact") { InfoBanner(AppText.Schedule.EXACT_DELAYED, tone = UiTone.Warning) }
             // Vendor battery managers are invisible to public APIs, so name the exact menu the user
             // needs instead of leaving a generic "restricted" line they cannot act on.
             if (state.pendingReminderCourses > 0) item("reminders-pending") { InfoBanner(AppText.Schedule.pendingReminders(state.pendingReminderCourses), tone = UiTone.Warning) }

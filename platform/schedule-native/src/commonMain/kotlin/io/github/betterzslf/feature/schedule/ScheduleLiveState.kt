@@ -63,6 +63,8 @@ data class ScheduleLiveState(
      * headline and keeps [title] for the collapsed notification only.
      */
     val courseName: String = "",
+    /** Source block identity, not a match on its title or time. Synthetic cards leave it absent. */
+    internal val occurrenceId: String? = null,
 ) {
     val active: Boolean get() = phase != ScheduleLivePhase.NONE
 }
@@ -142,6 +144,7 @@ fun scheduleLiveState(blocks: List<ScheduleLiveBlock>, nowMillis: Long): Schedul
             location = current.location,
             periodText = compactPeriodRange(current.periods),
             courseName = current.title,
+            occurrenceId = current.id,
         )
     }
     // Only a short gap counts as a break worth announcing.
@@ -186,6 +189,7 @@ fun scheduleLiveState(blocks: List<ScheduleLiveBlock>, nowMillis: Long): Schedul
             location = next.location,
             periodText = compactPeriodRange(next.periods),
             courseName = next.title,
+            occurrenceId = next.id,
         )
     }
     return ScheduleLiveState(phase = ScheduleLivePhase.NONE, title = "", text = "", progress = null)

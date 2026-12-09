@@ -54,6 +54,48 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
+    fun flymeUsesIdleCapableProgressWithoutAServiceButOtherVendorsDoNot() {
+        assertEquals(ScheduleNativeProgressDelivery.FLYME_IDLE,
+            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true, refreshingInService = false))
+        assertEquals(ScheduleNativeProgressDelivery.FLYME_WAKE,
+            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true, refreshingInService = true))
+        assertEquals(ScheduleNativeProgressDelivery.FLYME_WAKE,
+            scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = false, refreshingInService = false))
+        for (vendor in ScheduleVendor.entries) {
+            assertEquals(ScheduleNativeProgressDelivery.PASSIVE,
+                scheduleNativeProgressDelivery(vendor, vendorPosted = false, exactAllowed = true, refreshingInService = false))
+            if (vendor != ScheduleVendor.MEIZU) assertEquals(ScheduleNativeProgressDelivery.PASSIVE,
+                scheduleNativeProgressDelivery(vendor, vendorPosted = true, exactAllowed = true, refreshingInService = false))
+        }
+    }
+
+    @Test
+    fun onlyThePostedOccurrenceCoversItsOrdinaryReminderInEitherPhase() {
+        val day = listOf(morning, next.copy(title = morning.title), afternoon)
+        val before = morning.startsAtMillis - 10 * 60_000L
+        val inClass = state(day, morning.startsAtMillis)
+        val between = state(day, morning.endsAtMillis)
+        assertEquals(morning.id, scheduleNativeCoveredReminder(state(day, before), livePosted = true))
+        assertEquals(morning.id, scheduleNativeCoveredReminder(inClass, livePosted = true))
+        assertEquals(next.id, scheduleNativeCoveredReminder(between, livePosted = true))
+        assertNull(scheduleNativeCoveredReminder(between, livePosted = false))
+        assertNull(scheduleNativeCoveredReminder(null, livePosted = false))
+        assertNull(scheduleNativeCoveredReminder(state(day, afternoon.endsAtMillis), livePosted = false))
+    }
+
+    @Test
+    fun identicalTitlesAndStartTimesStillCoverTheBlockActuallyChosen() {
+        val ambiguous = morning.copy(id = "same-title-and-clock", endsAtMillis = morning.endsAtMillis + 60_000L)
+        val day = listOf(morning, ambiguous, next)
+        // Exercise selection independently of the caller's occurrence ordering.
+        val live = scheduleLiveState(listOf(ambiguous, morning).map {
+            ScheduleLiveBlock(it.id, it.title, it.location, it.startsAtMillis, it.endsAtMillis)
+        }, morning.startsAtMillis - 1L)
+        assertEquals(ambiguous.id, scheduleNativeCoveredReminder(live, livePosted = true))
+        assertEquals(ambiguous.endsAtMillis, assertNotNull(scheduleNativeFlymeTarget("owner", day, live)).endsAtMillis)
+    }
+
+    @Test
     fun flymeOptInSurvivesTheStartBellButNotTheEndOrOwnerChange() {
         val day = listOf(morning, next)
         fun target(now: Long, owner: String = "owner-a") = scheduleNativeFlymeTarget(owner, day, state(day, now))

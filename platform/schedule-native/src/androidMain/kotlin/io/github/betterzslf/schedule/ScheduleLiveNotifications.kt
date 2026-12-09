@@ -72,13 +72,14 @@ internal class ScheduleLiveNotifications(private val context: Context) {
     }.getOrDefault(emptyMap())
 
     fun withdrawCard() {
-        lastCardPromotable = false
+        // A quiet timetable does not invalidate the last notification shape check.
         runCatching { notifications.cancel(TAG, NOTIFICATION_ID) }
     }
 
     /** Drop legacy presentation data as well as the current card when the owner changes. */
     fun clear() {
         withdrawCard()
+        lastCardPromotable = false
         teacherByBlockId = emptyMap()
         runCatching { teacherStore.remove(TEACHER_KEY) }
         context.getSharedPreferences("better_zslf_schedule_live", Context.MODE_PRIVATE).edit().remove("live.v1").apply()

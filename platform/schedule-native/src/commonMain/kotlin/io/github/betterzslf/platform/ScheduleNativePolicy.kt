@@ -1,7 +1,6 @@
 package io.github.betterzslf.platform
 
 import io.github.betterzslf.feature.schedule.MAX_BREAK_WINDOW_MILLIS
-import io.github.betterzslf.feature.schedule.ScheduleLivePhase
 import io.github.betterzslf.feature.schedule.ScheduleLiveState
 import io.github.betterzslf.feature.schedule.SCHEDULE_TIME_ZONE_ID
 import io.github.betterzslf.feature.schedule.scheduleNextOccurrence
@@ -58,6 +57,23 @@ internal fun scheduleNativeRedrawPlan(
     progressAtMillis = live?.progressAtMillis.takeIf { livePosted },
 )
 
+/** A posted countdown or in-class card covers only its own occurrence, not later lessons. */
+internal fun scheduleNativeCoveredReminder(live: ScheduleLiveState?, livePosted: Boolean): String? =
+    live?.occurrenceId.takeIf { livePosted }
+
+internal enum class ScheduleNativeProgressDelivery { PASSIVE, FLYME_WAKE, FLYME_IDLE }
+
+internal fun scheduleNativeProgressDelivery(
+    vendor: ScheduleVendor, vendorPosted: Boolean, exactAllowed: Boolean, refreshingInService: Boolean,
+): ScheduleNativeProgressDelivery = when {
+    vendor != ScheduleVendor.MEIZU || !vendorPosted -> ScheduleNativeProgressDelivery.PASSIVE
+    // Do not use the much smaller inexact idle budget for minute redraws. Bells and ordinary
+    // reminders can still use it. The opt-in service also does not need exact idle minute alarms.
+    !exactAllowed || refreshingInService -> ScheduleNativeProgressDelivery.FLYME_WAKE
+    // The legacy Flyme card depended on an idle-capable alarm before any service existed.
+    else -> ScheduleNativeProgressDelivery.FLYME_IDLE
+}
+
 /** Background refresh is scoped to one local class, including its own pre-class countdown. */
 internal data class ScheduleNativeFlymeTarget(val ownerRevision: String, val occurrenceId: String, val endsAtMillis: Long) {
     fun isCurrent(target: ScheduleNativeFlymeTarget?, nowMillis: Long): Boolean =
@@ -67,11 +83,8 @@ internal data class ScheduleNativeFlymeTarget(val ownerRevision: String, val occ
 internal fun scheduleNativeFlymeTarget(
     ownerRevision: String, occurrences: List<ScheduleNativeOccurrence>, live: ScheduleLiveState,
 ): ScheduleNativeFlymeTarget? {
-    if (!live.active) return null
-    val block = occurrences.firstOrNull {
-        it.startsAtMillis == live.startsAtMillis && it.title == live.courseName &&
-            (live.phase == ScheduleLivePhase.BEFORE_NEXT || it.endsAtMillis == live.endsAtMillis)
-    } ?: return null
+    val id = live.occurrenceId ?: return null
+    val block = occurrences.firstOrNull { it.id == id } ?: return null
     return ScheduleNativeFlymeTarget(ownerRevision, block.id, block.endsAtMillis)
 }
 

@@ -2,7 +2,10 @@
 
 **掌上莲峰**（电子科技大学中山学院，`com.zx.slm`）的第三方开源客户端。
 
-> 🚧 开发中 —— 本仓库当前用作 **issue 跟踪**。客户端源码将随开发进度陆续提交。
+这里是标准版的源码。可以用掌上莲峰账号登录校园服务，也可以绑定教务账号查看课表。
+
+- 要安装 Android 版：[查看发布版本](https://github.com/better-zslf/better-zslf/releases)。
+- 想自己运行或修改：[Android 和 iOS 构建指南](BUILDING.md)。
 
 ## 提交反馈
 
@@ -24,7 +27,7 @@
 
 | 仓库 | 内容 |
 |---|---|
-| [`zslf-API-collect`](https://github.com/better-zslf/zslf-API-collect) | 掌上莲峰 HTTP API 的 OpenAPI 3.0.3 规范（89 个接口，87 个已实测） |
+| [`zslf-API-collect`](https://github.com/better-zslf/zslf-API-collect) | 掌上莲峰接口文档 |
 
 ## 免责声明
 

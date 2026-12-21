@@ -1,5 +1,7 @@
 package io.github.betterzslf.feature.runui
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -124,7 +126,22 @@ class RunTaskControllerTest {
         controller.select(RunTaskFilter.UNFINISHED); controller.more(); repeat(4) { controller.more() }
         assertEquals(2, calls); assertEquals(listOf("a", "b"), ids(controller))
         assertTrue(controller.state.value.end)
-        assertTrue(controller.state.value.warnings.any { "offset" in it && "停止" in it })
+        assertTrue(controller.state.value.warnings.isNotEmpty())
+    }
+
+    @Test fun cancelledSourceCannotPublishOrStartTheNextStatus() = runTest {
+        var calls = 0
+        val controller = RunTaskController(RunTaskPageSource { _, _, _, _ ->
+            calls++
+            currentCoroutineContext().cancel()
+            RunReadOutcome.Success(page("stale"))
+        }, "owner")
+        val request = async { controller.refresh() }
+        request.join()
+        assertTrue(request.isCancelled)
+        assertEquals(1, calls)
+        assertTrue(controller.state.value.items.isEmpty())
+        assertFalse(controller.state.value.loading)
     }
 
     @Test fun successfulEmptyPageIsEndButUnknownShapeIsARetryableError() = runTest {

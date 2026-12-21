@@ -19,7 +19,6 @@ import io.github.betterzslf.ui.run.RunTaskList
 import io.github.betterzslf.ui.campusnet.CampusNetworkFeaturePage
 import io.github.betterzslf.ui.update.AppUpdatePage
 import androidx.compose.foundation.clickable
-import io.ktor.http.encodeURLParameter
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -63,14 +62,12 @@ private fun UnknownPage(page: Route.Page, back: () -> Unit) {
 
 @Composable
 private fun FeedbackScreen(graph: AppGraph, back: () -> Unit) {
-    val body = AppText.Content.feedbackBody((graph.platform.versionName), (graph.platform.description))
     Screen(AppText.App.FEEDBACK_TITLE, back) { padding -> PageList(padding) {
         item { AppBrandMark(size = 64.dp, modifier = Modifier.padding(vertical = 12.dp)) }
         item { SectionTitle(AppText.App.FEEDBACK_IMPROVEMENT_TITLE) }
         item { InfoBanner(AppText.App.PUBLIC_FEEDBACK_DATA_SCOPE_HINT) }
-        item { PrimaryAction(AppText.App.REPORT_ISSUE, onClick = { graph.platform.openUrl("https://github.com/better-zslf/better-zslf/issues/new?title=${AppText.App.FEEDBACK_ISSUE_TITLE_PREFIX.encodeURLParameter()}&body=${body.encodeURLParameter()}") }) }
+        item { PrimaryAction(AppText.App.REPORT_ISSUE, onClick = { graph.platform.openUrl("https://github.com/better-zslf/better-zslf/issues/new/choose") }) }
         item { TextButton(AppText.App.VIEW_EXISTING_ISSUES, onClick = { graph.platform.openUrl("https://github.com/better-zslf/better-zslf/issues") }, modifier = Modifier.fillMaxWidth()) }
-        item { InfoBanner(AppText.App.OPEN_BROWSER_NOT_SUBMITTED_HINT, tone = UiTone.Neutral) }
     } }
 }
 

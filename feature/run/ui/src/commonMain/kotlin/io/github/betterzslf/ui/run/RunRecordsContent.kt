@@ -42,7 +42,6 @@ fun RunRecordsContent(
                     item("summary") { MetricStrip(listOf(
                         UiMetric(state.rows.size.toString(), AppText.Run.LOADED_RECORDS_LABEL),
                         UiMetric(RunDisplay.distance(state.minimumDistanceMeters, state.metricUnits), AppText.Run.SCHEDULE_REQUIREMENT_LABEL),
-                        UiMetric("—", AppText.Run.OTHER_SUMMARY_PENDING_LABEL),
                     )) }
                     if (state.loading) item("loading") { CircularProgressIndicator() }
                     state.error?.let { error -> item("error") {

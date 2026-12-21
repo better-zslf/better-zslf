@@ -27,7 +27,7 @@ class RunPagingBoundaryTest {
         assertEquals(listOf(0, Int.MAX_VALUE), offsets)
         assertEquals(2, controller.state.value.items.size)
         assertTrue(controller.state.value.end)
-        assertTrue(controller.state.value.warnings.any { "offset" in it })
+        assertTrue(AppText.Run.TASK_LIST_TOO_LONG in controller.state.value.warnings)
     }
 
     @Test fun recordOffsetCountsRawRowsAndStopsBeforeIntegerOverflow() = runTest {

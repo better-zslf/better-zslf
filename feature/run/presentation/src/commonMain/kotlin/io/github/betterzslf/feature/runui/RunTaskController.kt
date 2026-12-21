@@ -2,6 +2,8 @@ package io.github.betterzslf.feature.runui
 
 import io.github.betterzslf.core.text.AppText
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,9 +42,7 @@ class RunTaskController(
         val end: Boolean = false,
         val loaded: Boolean = false,
         val refreshPending: Boolean = true,
-        val items: List<RunTaskItem> = emptyList(),
-        val seen: Set<String> = emptySet(),
-        val pages: Set<List<String>> = emptySet(),
+        val rows: Map<String, RunTaskItem> = emptyMap(),
         val warnings: List<String> = emptyList(),
         val problem: String? = null,
         val refreshProblem: Boolean = false,
@@ -62,6 +62,7 @@ class RunTaskController(
     suspend fun more() { begin(Action.MORE)?.let { execute(it) } }
 
     private suspend fun begin(action: Action, selected: RunTaskFilter? = null): Request? = control.withLock {
+        currentCoroutineContext().ensureActive()
         val previous = mutable.value
         val filter = selected ?: previous.filter
         val changed = filter != previous.filter
@@ -91,18 +92,22 @@ class RunTaskController(
         try {
             val updated = request.branches.toMutableMap()
             for (flag in request.flags) {
+                currentCoroutineContext().ensureActive()
                 if (!current(request.ticket)) return
                 val branch = updated.getValue(flag)
                 val offset = if (branch.refreshPending) 0 else branch.offset
                 val result = try { source.load(ownerId, offset, pageSize, flag) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { RunReadOutcome.Failure(RunReadIssue.NETWORK) }
+                // Even a source that swallowed cancellation must not publish its result.
+                currentCoroutineContext().ensureActive()
                 updated[flag] = when (result) {
                     is RunReadOutcome.Failure -> failed(branch, runReadFailureText(result.issue))
-                    is RunReadOutcome.Success -> consume(branch, flag, offset, result.data)
+                    is RunReadOutcome.Success -> consume(branch, offset, result.data)
                 }
             }
             control.withLock {
+                currentCoroutineContext().ensureActive()
                 if (request.ticket == generation) {
                     branches = updated.toMap()
                     publish()
@@ -122,26 +127,23 @@ class RunTaskController(
     private fun failed(branch: Branch, problem: String, warnings: List<String> = emptyList()): Branch =
         branch.copy(problem = problem, refreshProblem = branch.refreshPending, warnings = (branch.warnings + warnings).distinct())
 
-    private fun consume(branch: Branch, flag: String, offset: Int, rows: RunRows<RunTaskItem>): Branch {
+    private fun consume(branch: Branch, offset: Int, rows: RunRows<RunTaskItem>): Branch {
         if (!rows.recognized) return failed(branch, AppText.Run.UNRECOGNIZED_TASK_RESPONSE_REFRESH_AND_RETRY, rows.warnings)
         val base = if (branch.refreshPending) Branch(refreshPending = false) else branch
         val warnings = (base.warnings + rows.warnings).toMutableList()
-        val keys = rows.items.map { it.identityKey }
-        val signature = keys.toList()
-        val noProgress = rows.rawSize > 0 && (rows.items.isEmpty() ||
-            (base.loaded && (signature in base.pages || keys.none { it !in base.seen })))
-        if (noProgress) warnings += AppText.Run.taskPaginationRepeated((flag), (offset))
-        if (rows.rawSize > pageSize) warnings += AppText.Run.taskPaginationOversized((flag), (offset))
+        val noProgress = rows.rawSize > 0 && rows.items.none { it.identityKey !in base.rows }
+        if (noProgress) warnings += AppText.Run.TASK_PAGE_NO_PROGRESS
+        // The server can return more rows than requested; advance by what it actually sent.
         val next = offset.toLong() + rows.rawSize.toLong()
-        if (next > Int.MAX_VALUE) warnings += AppText.Run.taskPaginationOverflow((flag))
+        if (next > Int.MAX_VALUE) warnings += AppText.Run.TASK_LIST_TOO_LONG
+        val merged = base.rows.toMutableMap()
+        rows.items.forEach { merged[it.identityKey] = it }
         return Branch(
             offset = next.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             end = rows.rawSize < pageSize || noProgress || next > Int.MAX_VALUE,
             loaded = true,
             refreshPending = false,
-            items = merge(base.items, rows.items),
-            seen = base.seen + keys,
-            pages = base.pages + setOf(signature),
+            rows = merged,
             warnings = warnings.distinct(),
         )
     }
@@ -150,24 +152,20 @@ class RunTaskController(
 
     private fun publish() {
         val active = flags(mutable.value.filter).map { flag -> flag to branches.getValue(flag) }
+        fun notice(flag: String, message: String): String = if (active.size == 1) message else
+            AppText.Run.taskListNotice(if (flag == "0") AppText.Common.INCOMPLETE else AppText.Common.COMPLETED, message)
         fun problems(refresh: Boolean): String? = active.mapNotNull { (flag, branch) ->
-            branch.problem?.takeIf { branch.refreshProblem == refresh }?.let { "isFinish=$flag：$it" }
+            branch.problem?.takeIf { branch.refreshProblem == refresh }?.let { notice(flag, it) }
         }.distinct().takeIf { it.isNotEmpty() }?.joinToString("；")
         mutable.value = mutable.value.copy(
             // A later branch may carry a newer raw finish field, but its position stays stable.
-            items = merge(emptyList(), active.flatMap { it.second.items }),
+            items = active.flatMap { it.second.rows.values }.associateBy { it.identityKey }.values.toList(),
             loading = false,
             end = active.all { (_, branch) -> branch.loaded && !branch.refreshPending && branch.end },
             error = problems(true),
             moreError = problems(false),
-            warnings = active.flatMap { (flag, branch) -> branch.warnings.map { "isFinish=$flag：$it" } }.distinct(),
+            warnings = active.flatMap { (flag, branch) -> branch.warnings.map { notice(flag, it) } }.distinct(),
         )
-    }
-
-    private fun merge(before: List<RunTaskItem>, after: List<RunTaskItem>): List<RunTaskItem> {
-        val result = linkedMapOf<String, RunTaskItem>()
-        (before + after).forEach { result[it.identityKey] = it }
-        return result.values.toList()
     }
 
     private fun flags(filter: RunTaskFilter): List<String> = when (filter) {

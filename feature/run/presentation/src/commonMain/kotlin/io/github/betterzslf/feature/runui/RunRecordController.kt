@@ -126,8 +126,7 @@ class RunRecordController(
         val keyed = rows.items.map { item -> item.identityKey to item }
         val noProgress = rows.rawSize > 0 && keyed.none { (key, _) -> key !in base.rows }
         val warnings = (base.warnings + rows.warnings).toMutableList()
-        if (noProgress) warnings += AppText.Run.recordPaginationRepeated((offset))
-        if (rows.rawSize > pageSize) warnings += AppText.Run.recordPaginationOversized((offset))
+        if (noProgress) warnings += AppText.Run.RECORD_PAGE_NO_PROGRESS
         val next = offset.toLong() + rows.rawSize.toLong()
         if (next > Int.MAX_VALUE) warnings += AppText.Run.PAGINATION_OFFSET_INTEGER_RANGE_EXCEEDED_STOPPED
         val merged = linkedMapOf<String, RunRecordItem>()

@@ -1,5 +1,6 @@
 package io.github.betterzslf.feature.runui
 
+import io.github.betterzslf.core.text.AppText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -68,7 +69,7 @@ class RunRecordControllerTest {
             RunReadOutcome.Success(if (offset == 0) page("a", "b", "c") else page())
         }, "owner", "plan", 2)
         controller.refresh()
-        assertFalse(controller.state.value.end); hasWarning(controller, "limit")
+        assertFalse(controller.state.value.end); assertTrue(controller.state.value.warnings.isEmpty())
         controller.more()
         assertEquals(listOf(0, 3), offsets); assertEquals(listOf("a", "b", "c"), ids(controller))
         assertTrue(controller.state.value.end)
@@ -139,7 +140,7 @@ class RunRecordControllerTest {
         }, "owner", "plan", 2)
         controller.refresh(); controller.more(); repeat(5) { controller.more() }
         assertEquals(listOf(0, 2), offsets); assertEquals(listOf("a", "b"), ids(controller))
-        assertTrue(controller.state.value.end); hasWarning(controller, "offset"); hasWarning(controller, "停止")
+        assertTrue(controller.state.value.end); hasWarning(controller, AppText.Run.RECORD_PAGE_NO_PROGRESS)
         assertNull(controller.state.value.error); assertNull(controller.state.value.moreError)
     }
 
@@ -151,7 +152,7 @@ class RunRecordControllerTest {
         controller.refresh(); controller.more(); controller.more()
         assertEquals(2, calls); assertEquals(listOf("a", "b"), ids(controller))
         assertEquals(listOf("New a", "New b"), controller.state.value.items.map { it.title })
-        assertTrue(controller.state.value.end); hasWarning(controller, "停止")
+        assertTrue(controller.state.value.end); hasWarning(controller, AppText.Run.RECORD_PAGE_NO_PROGRESS)
     }
 
     @Test fun partiallyOverlappingPagesKeepRawOffsetAndAllowNextExplicitPage() = runTest {
@@ -176,7 +177,7 @@ class RunRecordControllerTest {
         }, "owner", "plan", 2)
         controller.refresh(); controller.more(); controller.more(); repeat(4) { controller.more() }
         assertEquals(listOf(0, 2, 4), offsets); assertEquals(listOf("a", "b", "c", "d"), ids(controller))
-        assertTrue(controller.state.value.end); hasWarning(controller, "停止")
+        assertTrue(controller.state.value.end); hasWarning(controller, AppText.Run.RECORD_PAGE_NO_PROGRESS)
     }
 
     @Test fun fullMalformedPageStopsWithDiagnosticsInsteadOfDraining() = runTest {
@@ -315,7 +316,7 @@ class RunRecordControllerTest {
             RunReadOutcome.Success(if (round == 0 || offset == 0) page("a", "b") else page("c"))
         }, "owner", "plan", 2)
         controller.refresh(); controller.more()
-        assertTrue(controller.state.value.end); hasWarning(controller, "停止")
+        assertTrue(controller.state.value.end); hasWarning(controller, AppText.Run.RECORD_PAGE_NO_PROGRESS)
         round = 1; controller.refresh()
         assertFalse(controller.state.value.end); assertTrue(controller.state.value.warnings.isEmpty())
         assertEquals(listOf("a", "b"), ids(controller))

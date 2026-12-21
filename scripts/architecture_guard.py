@@ -477,6 +477,10 @@ class Lexeme:
     kind: str = "code"
 
 
+_LINE_END = re.compile(r"[\r\n]")
+_CODE_TOKEN = re.compile(r"[\w$]+|->|::|[^\s]")
+
+
 def _lex(source: str, *, groovy: bool = False) -> tuple[list[Lexeme], list[Lexeme]]:
     """复用已验证 Kotlin lexer 定位字符串；模板表达式另行扫描依赖。"""
     literals = {} if groovy else {token.start: token for token in scan_source(source)}
@@ -486,8 +490,8 @@ def _lex(source: str, *, groovy: bool = False) -> tuple[list[Lexeme], list[Lexem
         if source[i].isspace() or source[i] == "\ufeff":
             i += 1
         elif source.startswith("//", i):
-            end = re.search(r"[\r\n]", source[i:])
-            i = len(source) if end is None else i + end.start()
+            end = _LINE_END.search(source, i)
+            i = len(source) if end is None else end.start()
         elif source.startswith("/*", i):
             start, depth = i, 1
             i += 2
@@ -530,9 +534,9 @@ def _lex(source: str, *, groovy: bool = False) -> tuple[list[Lexeme], list[Lexem
             result.append(Lexeme(source[i + 1:end], i))
             i = end + 1
         else:
-            match = re.match(r"[\w$]+|->|::|[^\s]", source[i:])
+            match = _CODE_TOKEN.match(source, i)
             result.append(Lexeme(match.group(), i))
-            i += len(match.group())
+            i = match.end()
     return result, embedded
 
 

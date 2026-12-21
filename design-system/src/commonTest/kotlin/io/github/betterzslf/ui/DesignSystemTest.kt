@@ -83,6 +83,16 @@ class DesignSystemTest {
         assertEquals(FontWeight.Bold, styles.title1.fontWeight)
     }
 
+    @Test fun nativeRowsUseTheSameContentEdgesAsCardBodies() {
+        val row = AppUiTokens.PreferencePadding
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            assertEquals(AppUiTokens.CardPadding, row.calculateStartPadding(direction))
+            assertEquals(AppUiTokens.CardPadding, row.calculateEndPadding(direction))
+        }
+        assertEquals(14.dp, row.calculateTopPadding())
+        assertEquals(row.calculateTopPadding(), row.calculateBottomPadding())
+    }
+
     @Test fun scrollPaddingPreservesPhysicalCutoutsInBothDirections() {
         val native = PaddingValues.Absolute(left = 30.dp, top = 80.dp, right = 7.dp, bottom = 10.dp)
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {

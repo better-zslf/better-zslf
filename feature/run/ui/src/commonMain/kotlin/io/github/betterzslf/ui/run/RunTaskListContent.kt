@@ -41,11 +41,12 @@ fun RunTaskListContent(
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 item("filters") {
                     val filters = listOf(RunTaskFilter.ALL, RunTaskFilter.UNFINISHED, RunTaskFilter.FINISHED)
-                    TabRowWithContour(tabs = listOf(AppText.Common.ALL, AppText.Common.INCOMPLETE, AppText.Common.COMPLETED),
-                        selectedTabIndex = filters.indexOf(state.filter).coerceAtLeast(0),
-                        onTabSelected = { index -> if (!state.loading) filters.getOrNull(index)?.let(onFilter) },
-                        modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp, height = 58.dp, maxWidth = 144.dp,
-                        colors = TabRowDefaults.tabRowColors(selectedContentColor = MiuixTheme.colorScheme.primary))
+                    AppScrollableTabs(
+                        tabs = listOf(AppText.Common.ALL, AppText.Common.INCOMPLETE, AppText.Common.COMPLETED),
+                        selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0),
+                        onSelect = { index -> if (!state.loading) filters.getOrNull(index)?.let(onFilter) },
+                        minTabWidth = 92.dp,
+                    )
                 }
                 if (!state.signedIn) item("login") { RunEmpty(AppText.Auth.LOGIN_REQUIRED, AppText.Run.CURRENT_ACCOUNT_TASKS_ONLY_HINT) }
                 if (state.loading) item("loading") {

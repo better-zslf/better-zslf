@@ -48,10 +48,10 @@ fun AuthChooserContent(
 ) {
     val dispatch: (AuthLoginUiEvent) -> Unit = { onEvent(it) }
     val state = rememberLazyListState()
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
+    io.github.betterzslf.ui.ScrollingPage {
         LazyColumn(
             state = state, overscrollEffect = null,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+            modifier = Modifier.fillMaxSize()
                 .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 440.dp).fillMaxWidth()
                 .verticalScrollBar(state).overScrollVertical(),
             contentPadding = PaddingValues(start = AppUiTokens.PagePadding, end = AppUiTokens.PagePadding,

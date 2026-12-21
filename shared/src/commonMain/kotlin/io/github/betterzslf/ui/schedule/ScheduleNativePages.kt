@@ -122,6 +122,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
             // in the mock build, which is where it most needs testing.
             item("reminders-capsule-text") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                     SwitchPreference(checked = state.capsuleLongText,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         title = AppText.Schedule.CAPSULE_TEXT_TITLE,
                         summary = AppText.Schedule.CAPSULE_TEXT_SUMMARY,
                         enabled = state.owner != null && !state.busy && !applying,
@@ -141,6 +142,7 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
             } }
             item("reminders-switch") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                 SwitchPreference(checked = state.remindersEnabled,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     title = AppText.Schedule.REMINDERS_SWITCH, summary = AppText.Schedule.REMINDER_RULES,
                     enabled = state.owner != null && !state.busy && !applying && (state.boundAccount != null || state.remindersEnabled),
                     onCheckedChange = { enabled -> if (!applying) {
@@ -161,14 +163,18 @@ internal fun ScheduleReminderPage(runtime: ScheduleRuntime, onOpen: (Route) -> U
             } }
             item("reminders-capabilities") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                 ArrowPreference(AppText.Schedule.NOTIFICATION_PERMISSION,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     summary = if (capabilities.notificationsGranted) AppText.Schedule.NATIVE_GRANTED else AppText.Schedule.NATIVE_BLOCKED,
                     onClick = { request { if (capabilities.notificationsGranted) native.openNotificationSettings() else native.requestNotificationPermission() } })
                 if (!needsFlymeExactAlarm) ArrowPreference(AppText.Schedule.EXACT_ALARM,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     summary = if (capabilities.exactAlarmsAllowed) AppText.Schedule.NATIVE_GRANTED else AppText.Schedule.EXACT_DELAYED,
                     onClick = { request(native::openExactAlarmSettings) })
                 if (capabilities.batteryRestricted) ArrowPreference(AppText.Schedule.BATTERY_OPTIMIZATION,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     summary = AppText.Schedule.BATTERY_RESTRICTED, onClick = { request(native::openBatteryOptimizationSettings) })
                 ArrowPreference(AppText.Schedule.PERIODS_TITLE,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     onClick = { onOpen(scheduleRoute(ScheduleRoutes.PERIODS)) })
             } }
             if (!capabilities.notificationsGranted) item("reminders-permission-actions") {

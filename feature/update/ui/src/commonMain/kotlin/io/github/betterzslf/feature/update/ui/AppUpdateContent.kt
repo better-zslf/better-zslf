@@ -20,7 +20,8 @@ import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.betterzslf.ui.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import io.github.betterzslf.ui.AppCard
 
 /** Pure content: immutable display state and zero-payload intents only. No effects or owners. */
@@ -163,7 +164,7 @@ fun AppUpdateContent(state: AppUpdateUiState, onEvent: (AppUpdateEvent) -> Unit)
 /** Local rendering only; confirmation still dispatches a zero-payload intent to the controller. */
 @Composable
 private fun ConfirmDialog(show: Boolean, title: String, summary: String, dismiss: () -> Unit, confirm: () -> Unit) {
-    OverlayDialog(show = show, title = title, summary = summary, onDismissRequest = dismiss) {
+    GlassDialog(backdrop = LocalPageBackdrop.current, show = show, title = title, summary = summary, onDismissRequest = dismiss) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = dismiss, modifier = Modifier.weight(1f), minHeight = 48.dp,
                 cornerRadius = AppUiTokens.ButtonRadius) { Text(AppText.Common.CANCEL) }

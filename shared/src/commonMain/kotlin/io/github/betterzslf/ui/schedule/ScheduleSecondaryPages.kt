@@ -50,7 +50,7 @@ internal fun ScheduleManagementPage(
             // Ardot P42 puts the account identity first, with the password state as a green
             // reassurance line beneath it rather than a second card.
             item("management-account") { AppCard(modifier = Modifier.fillMaxWidth(),
-                cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                cornerRadius = AppUiTokens.CardRadius, insideMargin = AppUiTokens.PreferencePadding) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(AppText.Schedule.ACCOUNT_FIELD, fontSize = 12.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -79,21 +79,28 @@ internal fun ScheduleManagementPage(
             notice?.let { message -> item("management-local-message") { InfoBanner(message, tone = UiTone.Warning) } }
             item("management-actions") { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues()) {
                 ArrowPreference(if (state.boundAccount == null) AppText.Schedule.BIND else AppText.Schedule.UPDATE_CREDENTIALS,
+                    insideMargin = AppUiTokens.PreferencePadding,
                     enabled = actionable && !state.storageFailure,
                     onClick = { onOpen(scheduleRoute(ScheduleRoutes.BIND, if (state.boundAccount != null) "password" else "")) })
-                ArrowPreference(AppText.Schedule.SYNC_COURSE_TABLE, summary = scheduleSyncTime(state.snapshot?.syncedAtMillis ?: 0),
+                ArrowPreference(AppText.Schedule.SYNC_COURSE_TABLE,
+                    insideMargin = AppUiTokens.PreferencePadding, summary = scheduleSyncTime(state.snapshot?.syncedAtMillis ?: 0),
                     enabled = actionable && state.boundAccount != null,
                     onClick = { scope.launch { runtime.refresh() } })
-                ArrowPreference(AppText.Schedule.REVERIFY, enabled = actionable && state.boundAccount != null,
+                ArrowPreference(AppText.Schedule.REVERIFY,
+                    insideMargin = AppUiTokens.PreferencePadding, enabled = actionable && state.boundAccount != null,
                     onClick = { onOpen(scheduleRoute(ScheduleRoutes.BIND, "password")) })
-                ArrowPreference(AppText.Schedule.CHANGE_ACCOUNT, enabled = actionable && !state.storageFailure,
+                ArrowPreference(AppText.Schedule.CHANGE_ACCOUNT,
+                    insideMargin = AppUiTokens.PreferencePadding, enabled = actionable && !state.storageFailure,
                     onClick = { onOpen(scheduleRoute(ScheduleRoutes.BIND)) })
-                ArrowPreference(AppText.Schedule.PERIODS_TITLE, enabled = actionable,
+                ArrowPreference(AppText.Schedule.PERIODS_TITLE,
+                    insideMargin = AppUiTokens.PreferencePadding, enabled = actionable,
                     onClick = { onOpen(scheduleRoute(ScheduleRoutes.PERIODS)) })
                 if (runtime.native.supported) {
-                    ArrowPreference(AppText.Schedule.REMINDERS_TITLE, enabled = actionable,
+                    ArrowPreference(AppText.Schedule.REMINDERS_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding, enabled = actionable,
                         onClick = { onOpen(scheduleRoute(ScheduleRoutes.REMINDERS)) })
-                    ArrowPreference(AppText.Schedule.WIDGET_TITLE, enabled = actionable,
+                    ArrowPreference(AppText.Schedule.WIDGET_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding, enabled = actionable,
                         onClick = { onOpen(scheduleRoute(ScheduleRoutes.WIDGET)) })
                 }
             } }
@@ -107,9 +114,10 @@ internal fun ScheduleManagementPage(
                     // that ignores the switch would look like a bug.
                     val visibleCount = 7 - current.hiddenWeekdays.count { it in 1..7 }
                     (1..7).forEachIndexed { index, day ->
-                        if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        if (index > 0) HorizontalDivider(modifier = Modifier.padding(horizontal = AppUiTokens.CardPadding))
                         val shown = day !in current.hiddenWeekdays
                         SwitchPreference(
+                            insideMargin = AppUiTokens.PreferencePadding,
                             title = AppText.Schedule.dayLabel(day),
                             summary = when {
                                 shown -> AppText.Schedule.DAY_SHOWN_SUMMARY
@@ -133,7 +141,7 @@ internal fun ScheduleManagementPage(
                 Column(
                     Modifier.fillMaxWidth().appSquircleClip(AppUiTokens.CardRadius)
                         .background(MiuixTheme.colorScheme.error.copy(alpha = 0.10f))
-                        .padding(14.dp),
+                        .padding(AppUiTokens.PreferencePadding),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(AppText.Schedule.UNBIND, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,

@@ -169,9 +169,11 @@ private fun ProfileOwnerScreen(graph: AppGraph, epoch: Long, open: (Route) -> Un
             item("app-actions") {
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius) {
                     ArrowPreference(AppText.App.ABOUT_APP_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.Info) },
                         onClick = { open(Route.Page("about", title = AppText.App.ABOUT_APP_TITLE)) })
-                    ArrowPreference(AppText.Updates.VERSION_UPDATE_TITLE, summary = graph.platform.versionName,
+                    ArrowPreference(AppText.Updates.VERSION_UPDATE_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding, summary = graph.platform.versionName,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.Download) },
                         onClick = { open(Route.Page("updates", title = AppText.Updates.VERSION_UPDATE_TITLE)) })
                 }
@@ -180,16 +182,20 @@ private fun ProfileOwnerScreen(graph: AppGraph, epoch: Long, open: (Route) -> Un
             item("account-actions") {
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius) {
                     ArrowPreference(AppText.Settings.SETTINGS_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.SettingsOutline) },
                         onClick = { open(Route.Page("settings", title = AppText.Settings.SETTINGS_TITLE)) })
                     ArrowPreference(AppText.Auth.CHANGE_PASSWORD_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.LockOutline) },
                         onClick = { open(Route.Page("password", title = AppText.Auth.CHANGE_PASSWORD_TITLE)) })
                     ArrowPreference(AppText.Recovery.SMS_PASSWORD_RECOVERY_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.Security) },
                         summary = AppText.Recovery.VERIFY_SMS_THEN_RESET_SCHOOL_PASSWORD_SUMMARY,
                         onClick = { open(Route.Page("resetpassword", title = AppText.Recovery.RECOVER_PASSWORD_TITLE)) })
                     ArrowPreference(AppText.Profile.PERSONAL_PROFILE_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.Contacts) },
                         holdDownState = detailsExpanded, onClick = { detailsExpanded = !detailsExpanded })
                 }
@@ -209,13 +215,15 @@ private fun ProfileOwnerScreen(graph: AppGraph, epoch: Long, open: (Route) -> Un
                         AppText.Document.PRIVACY_POLICY to AppText.App.PRIVACY_POLICY_DISPLAY_LABEL,
                         AppText.Document.USER_GUIDE to AppText.App.USER_GUIDE_DISPLAY_LABEL,
                     ).forEach { (documentId, title) ->
-                        ArrowPreference(title, startAction = {
+                        ArrowPreference(title,
+                            insideMargin = AppUiTokens.PreferencePadding, startAction = {
                             PreferenceIcon(if (documentId == AppText.Document.PRIVACY_POLICY) MiuixIcons.Glass.PrivacySecurity
                                 else MiuixIcons.Glass.BookOutline, MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }, onClick = { open(Route.Page("document", documentId, title)) })
                     }
                     // Moved here from the removed Community tab, which was this entry's only host.
-                    ArrowPreference(AppText.App.HELP_AND_FEEDBACK_SECTION_TITLE, summary = AppText.App.GITHUB_FEEDBACK_SUMMARY,
+                    ArrowPreference(AppText.App.HELP_AND_FEEDBACK_SECTION_TITLE,
+                        insideMargin = AppUiTokens.PreferencePadding, summary = AppText.App.GITHUB_FEEDBACK_SUMMARY,
                         startAction = { PreferenceIcon(MiuixIcons.Glass.FeedbackOutline, MiuixTheme.colorScheme.onSurfaceVariantSummary) },
                         onClick = { open(Route.Page("feedback", title = AppText.App.FEEDBACK_TITLE)) })
                 }

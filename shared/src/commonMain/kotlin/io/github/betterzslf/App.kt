@@ -656,15 +656,19 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                 LocalPageBackdrop provides barBackdrop) {
                 Row(Modifier.fillMaxSize().clipToBounds()) {
                     // Use a side-by-side rail, not the full-window floating rail which overlays the timetable.
-                    if (useRail) NavigationRail(
-                        modifier = Modifier.fillMaxHeight(),
-                        scrollState = rememberScrollState(),
-                        defaultWindowInsetsPadding = true,
-                    ) {
-                        glassItems.forEachIndexed { index, item ->
-                            NavigationRailItem(selected = activeTab == index,
-                                onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
-                                icon = item.icon, label = titles[index])
+                    if (useRail) AppGlassBackground(Modifier.fillMaxHeight()) {
+                        NavigationRail(
+                            modifier = Modifier.fillMaxHeight().appGlassSurface(radius = 0.dp),
+                            color = androidx.compose.ui.graphics.Color.Transparent,
+                            showDivider = false,
+                            scrollState = rememberScrollState(),
+                            defaultWindowInsetsPadding = true,
+                        ) {
+                            glassItems.forEachIndexed { index, item ->
+                                NavigationRailItem(selected = activeTab == index,
+                                    onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
+                                    icon = item.icon, label = titles[index])
+                            }
                         }
                     }
                     // Record the pane and its base color, never the sampling bar itself.

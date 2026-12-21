@@ -26,7 +26,7 @@ import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Navigation changes presentation only; the app-level native runtime keeps its existing ownership. */
@@ -129,7 +129,8 @@ internal fun RunTrackerPage(graph: AppGraph, page: Route.Page, open: (NavKey) ->
     }
 
     // Recovery, point journals and queues remain reachable without obscuring the recording map.
-    OverlayBottomSheet(show = showDetails, title = AppText.Run.LOCAL_RECORD_TITLE, onDismissRequest = { showDetails = false }) {
+    OverlayBottomSheet(surface = top.yukonga.miuix.kmp.glass.glassBottomSheetSurface(LocalPageBackdrop.current),
+        show = showDetails, title = AppText.Run.LOCAL_RECORD_TITLE, onDismissRequest = { showDetails = false }) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (currentSession?.userId.isNullOrBlank()) item("login") { InfoBanner(AppText.Run.CURRENT_ACCOUNT_RECORD_ISOLATION_HINT, AppText.Auth.LOGIN_REQUIRED, UiTone.Warning) }
             runFeedback(query, { refresh++ })
@@ -183,7 +184,7 @@ internal fun RunTrackerPage(graph: AppGraph, page: Route.Page, open: (NavKey) ->
         }
     }
 
-    OverlayDialog(show = action != null, title = when (action) { "start" -> AppText.Run.START_REAL_RECORDING_CONFIRM_TITLE; "pause" -> AppText.Run.PAUSE_SAMPLING_CONFIRM_TITLE; "resume" -> AppText.Run.RESUME_REAL_RECORDING_CONFIRM_TITLE; "finish" -> AppText.Run.END_AND_SAVE_LOCAL_RECORD_CONFIRM_TITLE; else -> AppText.Run.CANCEL_RECORDING_CONFIRM_TITLE },
+    GlassDialog(backdrop = LocalPageBackdrop.current, show = action != null, title = when (action) { "start" -> AppText.Run.START_REAL_RECORDING_CONFIRM_TITLE; "pause" -> AppText.Run.PAUSE_SAMPLING_CONFIRM_TITLE; "resume" -> AppText.Run.RESUME_REAL_RECORDING_CONFIRM_TITLE; "finish" -> AppText.Run.END_AND_SAVE_LOCAL_RECORD_CONFIRM_TITLE; else -> AppText.Run.CANCEL_RECORDING_CONFIRM_TITLE },
         summary = when (action) {
             "start" -> AppText.Run.beginCaptureNotice(settings.samplingSeconds)
             "pause" -> AppText.Run.PAUSE_PRESERVES_SAVED_POINTS_HINT
@@ -213,7 +214,7 @@ internal fun RunTrackerPage(graph: AppGraph, page: Route.Page, open: (NavKey) ->
         }
     }
     val preview = uploadPreview
-    OverlayDialog(show = preview != null, title = AppText.Run.UPLOAD_REAL_TRACK_FINAL_CONFIRM_TITLE, summary = AppText.Run.EXACT_BATCH_REVIEW_AND_CONFIRMATION_INVALIDATION_HINT, onDismissRequest = { uploadPreview = null }) {
+    GlassDialog(backdrop = LocalPageBackdrop.current, show = preview != null, title = AppText.Run.UPLOAD_REAL_TRACK_FINAL_CONFIRM_TITLE, summary = AppText.Run.EXACT_BATCH_REVIEW_AND_CONFIRMATION_INVALIDATION_HINT, onDismissRequest = { uploadPreview = null }) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(preview.orEmpty(), key = { _, row -> row.batch.batchId }) { _, row -> Text(AppText.Run.uploadBatchPreview(row.batch.batchId, row.batch.payload.userId, row.batch.payload.finishType, row.status.toString())) }

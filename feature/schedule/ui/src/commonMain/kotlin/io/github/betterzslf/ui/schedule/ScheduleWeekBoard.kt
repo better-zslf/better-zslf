@@ -1,6 +1,5 @@
 package io.github.betterzslf.ui.schedule
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,8 +15,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.schedule.*
+import top.yukonga.miuix.kmp.basic.Surface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.platform.LocalDensity
@@ -84,31 +85,43 @@ public fun ScheduleWeekBoard(
                 visibleDays.forEachIndexed { index, day ->
                     val date = scheduleDateForWeek(snapshot, week, day)
                     val isToday = day == today
-                    Column(
-                        Modifier
+                    Surface(
+                        modifier = Modifier
                             .offset(x = geometry.columnStartDp(boardWidth, visibleDays.size, index).dp)
                             .width(columnWidth)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            // Ardot 14:190 draws every non-today column fully transparent.
-                            .background(if (isToday) todayColumn else Color.Transparent),
-                        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = listOf(
+                                    AppText.Schedule.dayLabel(day),
+                                    date?.let { AppText.Schedule.dayOfMonth(it.day) }.orEmpty(),
+                                    if (isToday) AppText.Schedule.WEEK_TODAY else "",
+                                ).filter { it.isNotBlank() }.joinToString(", ")
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        // Ardot 14:190 draws every non-today column fully transparent.
+                        color = if (isToday) todayColumn else Color.Transparent,
                     ) {
-                        Text(
-                            AppText.Schedule.shortDayLabel(day),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            color = if (isToday) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        if (date != null) {
+                        Column(
+                            Modifier.fillMaxSize().clearAndSetSemantics {},
+                            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
-                                AppText.Schedule.dayOfMonth(date.day),
-                                fontSize = 14.sp,
+                                AppText.Schedule.shortDayLabel(day),
+                                fontSize = 12.sp,
                                 maxLines = 1,
-                                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
-                                color = MiuixTheme.colorScheme.onSurface,
+                                fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isToday) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
+                            if (date != null) {
+                                Text(
+                                    AppText.Schedule.dayOfMonth(date.day),
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }
@@ -134,15 +147,15 @@ public fun ScheduleWeekBoard(
                     // and the card drawn on it can never disagree about which column is which.
                     visibleDays.forEachIndexed { index, day ->
                         if (day == today) {
-                            Box(
-                                Modifier
+                            Surface(
+                                modifier = Modifier
                                     .offset(x = columnOffset(index))
                                     .width(columnWidth)
                                     .fillMaxHeight()
-                                    .padding(geometry.blockInsetDp.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(todayColumn),
-                            )
+                                    .padding(geometry.blockInsetDp.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                color = todayColumn,
+                            ) {}
                         }
                     }
                     blocks.forEach { block ->

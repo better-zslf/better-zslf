@@ -214,9 +214,9 @@ internal fun DormNetworkPage(graph: AppGraph, handleSystemBack: Boolean = false,
         }
     }
 
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
+    ScrollingPage {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = AppUiTokens.PagePadding, end = AppUiTokens.PagePadding,
                 top = 24.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),

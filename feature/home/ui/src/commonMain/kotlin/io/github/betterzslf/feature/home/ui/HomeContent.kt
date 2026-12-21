@@ -429,7 +429,7 @@ private fun NoPlanContent(action: (HomeAction) -> Unit) {
                 modifier = modifier,
                 minHeight = AppUiTokens.ButtonHeight,
                 cornerRadius = AppUiTokens.ButtonRadius,
-                insideMargin = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                insideMargin = PaddingValues(horizontal = AppUiTokens.PagePadding, vertical = 14.dp),
                 textStyle = actionTextStyle,
             )
         }
@@ -502,13 +502,12 @@ private fun HomeCourseRow(
     open: (HomeOccurrenceId) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val surface = colors.surfaceContainer
     val ink = colors.onSurfaceContainer
     val secondary = lerp(ink, colors.onSurfaceContainerVariant, 0.82f)
     // Course-tinted bars keep the timeline light; the upcoming row is also named by its badge.
     val marker = row.occurrence.accent.color()
     val rowModifier = Modifier.fillMaxWidth()
-        .background(if (row.isNext) lerp(surface, colors.primary, 0.06f) else surface)
+        .background(if (row.isNext) colors.primary.copy(alpha = 0.07f) else Color.Transparent)
         .clickable(role = Role.Button) { open(row.occurrence.occurrenceId) }
         .heightIn(min = AppUiTokens.TouchTarget)
         .padding(horizontal = AppUiTokens.CardPadding, vertical = AppUiTokens.Gap)

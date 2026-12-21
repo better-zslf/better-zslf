@@ -85,9 +85,7 @@ object AppGlassTokens {
     const val SquircleExtension = 1.20f
 
     /**
-     * Card depth on the plain (non-glass) surfaces: page cards sit on an opaque page, not on a
-     * backdrop, so they cannot use `glassPanel` — there is nothing behind them to sample. These
-     * stay hand-authored and are the only such values left in the app.
+     * Solid fallback and custom-colour surfaces retain their contrast without a shader.
      */
     val CardShadowLight = 1.dp
     val CardShadowDark = 2.dp
@@ -149,14 +147,7 @@ fun barGlassShape(cornerRadius: Dp = AppUiTokens.NavigationRadius): GlassShape =
 fun Modifier.appSquircleClip(cornerRadius: Dp, extension: Float = AppGlassTokens.SquircleExtension): Modifier =
     this.squircleClip(cornerRadius = cornerRadius, extension = extension)
 
-/**
- * Card depth for opaque page cards: drop shadow plus a 1dp rim.
- *
- * `Miuix Card` accepts a single fill colour, so neither can live inside it, and `glassPanel`
- * is not an option here — these cards sit on an opaque page, not over a backdrop.
- *
- * Chain it so the rim paints above the card's own fill.
- */
+/** Solid-surface fallback for elevated hero gradients, custom palettes and shaderless targets. */
 @Composable
 fun Modifier.appCard(
     cornerRadius: Dp = AppUiTokens.CardRadius,
@@ -247,13 +238,9 @@ fun Modifier.appCardSheen(cornerRadius: Dp = AppUiTokens.CardRadius, height: Dp 
     }
 
 /**
- * Grouped lists use the stock opaque Miuix squircle; only raised focus cards get depth and a rim.
- *
- * Deliberately a drop-in for `Miuix Card` at every existing call site — it adds material and
- * nothing else, not even a width or margin default.
- *
- * [sheen] adds the top reflectance. It has to be painted *inside* the card, behind the content:
- * 6% white over the first text line would cost contrast, which the design forbids.
+ * Neutral cards refract the page underlay. Keep the native Card's input, content colours and
+ * semantics; deliberately coloured surfaces (course palettes, hero gradients) keep their fill.
+ * [sheen] is only used when a surface is not already lit by Miuix.
  */
 @Composable
 fun AppCard(
@@ -270,18 +257,26 @@ fun AppCard(
     onLongPress: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scheme = MiuixTheme.colorScheme
+    val neutral = colors.color == scheme.surfaceContainer || colors.color == scheme.surfaceVariant || colors.color == scheme.surface
+    val glass = neutral && LocalGlassBackdrop.current != null
+    val surface = when {
+        glass -> modifier.appGlassSurface(cornerRadius, elevated, colors.color)
+        elevated -> modifier.appCard(cornerRadius = cornerRadius)
+        else -> modifier
+    }
     Card(
-        modifier = if (elevated) modifier.appCard(cornerRadius = cornerRadius) else modifier,
+        modifier = surface,
         cornerRadius = cornerRadius,
         insideMargin = insideMargin,
-        colors = colors,
+        colors = if (glass) colors.copy(color = colors.color.copy(alpha = if (appDarkSurface()) 0.42f else 0.18f)) else colors,
         pressFeedbackType = pressFeedbackType,
         showIndication = showIndication,
         holdDownState = holdDownState,
         onClick = onClick,
         onLongPress = onLongPress,
     ) {
-        if (!sheen) {
+        if (glass || !sheen) {
             content()
         } else {
             Box(Modifier.fillMaxWidth().appCardSheen(cornerRadius)) {

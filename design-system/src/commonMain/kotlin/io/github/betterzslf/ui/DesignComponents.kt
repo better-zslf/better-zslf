@@ -85,6 +85,7 @@ object AppUiTokens {
     val PagePadding = 20.dp
     val FormPadding = 24.dp
     val CardPadding = 16.dp
+    val PreferencePadding = PaddingValues(horizontal = CardPadding, vertical = 14.dp)
     val Gap = 12.dp
     val SectionGap = 20.dp
     val TouchTarget = 48.dp
@@ -181,9 +182,9 @@ fun InfoBanner(
         UiTone.Warning, UiTone.Negative -> MiuixIcons.Glass.Security
         else -> MiuixIcons.Glass.Info
     }
-    Row(bannerModifier.fillMaxWidth().appSquircleClip(AppUiTokens.FieldRadius)
+    Row(bannerModifier.fillMaxWidth().appGlassSurface(AppUiTokens.FieldRadius)
         .background(accent.copy(alpha = 0.09f)).animateContentSize()
-        .padding(horizontal = AppUiTokens.CardPadding, vertical = 14.dp),
+        .padding(AppUiTokens.PreferencePadding),
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(symbol, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -373,7 +374,7 @@ fun SectionTitle(title: String, actionLabel: String? = null, onAction: (() -> Un
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        SmallTitle(text = title, textColor = color, insideMargin = PaddingValues(start = 4.dp, top = 6.dp, bottom = 2.dp),
+        SmallTitle(text = title, textColor = color, insideMargin = PaddingValues(top = 6.dp, bottom = 2.dp),
             modifier = Modifier.weight(1f).semantics { heading() })
         if (actionLabel != null && onAction != null) {
             TextButton(text = actionLabel, onClick = onAction, minHeight = AppUiTokens.TouchTarget)

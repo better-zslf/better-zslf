@@ -1,6 +1,6 @@
 package io.github.betterzslf.ui.schedule
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
@@ -39,15 +39,14 @@ public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
         }
         scheduleRuntimeMessage(state)?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
         item("selector-term-title") { SectionTitle(AppText.Schedule.TERMS) }
-        // Native contour rows scroll horizontally instead of shrinking term/week labels on narrow phones.
+        // Glass rows scroll horizontally instead of shrinking term/week labels on narrow phones.
         item("selector-terms") {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            TabRowWithContour(
+            AppScrollableTabs(
                 tabs = terms.map { it.name + if (it.id == state.snapshot?.term?.id) "" else optionalSuffix(it) },
-                selectedTabIndex = terms.indexOfFirst { it.id == state.snapshot?.term?.id }.coerceAtLeast(0),
-                onTabSelected = { index -> if (state.owner != null && !state.busy) terms.getOrNull(index)?.let { term -> scope.launch { runtime.selectTerm(term.id) } } },
-                modifier = Modifier.fillMaxWidth(), minWidth = 144.dp * scale, maxWidth = 260.dp * scale,
-                height = maxOf(58.dp, 34.dp * scale + 16.dp), cornerRadius = 12.dp,
+                selectedIndex = terms.indexOfFirst { it.id == state.snapshot?.term?.id }.coerceAtLeast(0),
+                onSelect = { index -> if (state.owner != null && !state.busy) terms.getOrNull(index)?.let { term -> scope.launch { runtime.selectTerm(term.id) } } },
+                minTabWidth = 144.dp * scale,
             )
             if (terms.size < state.terms.size) Text(AppText.Schedule.TERMS_TRIMMED_HINT, fontSize = 12.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 8.dp))
@@ -55,11 +54,10 @@ public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
         item("selector-weeks-title") { SectionTitle(AppText.Schedule.WEEKS) }
         item("selector-weeks") {
             val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-            TabRowWithContour(
-                tabs = weeks.map(AppText.Schedule::weekLabel), selectedTabIndex = weeks.indexOf(state.selectedWeek).coerceAtLeast(0),
-                onTabSelected = { index -> if (state.owner != null && !state.busy && state.snapshot != null) weeks.getOrNull(index)?.let { runtime.selectWeek(it); onBack() } },
-                modifier = Modifier.fillMaxWidth(), minWidth = 92.dp * scale, maxWidth = 144.dp * scale,
-                height = maxOf(56.dp, 34.dp * scale + 14.dp), cornerRadius = 12.dp,
+            AppScrollableTabs(
+                tabs = weeks.map(AppText.Schedule::weekLabel), selectedIndex = weeks.indexOf(state.selectedWeek).coerceAtLeast(0),
+                onSelect = { index -> if (state.owner != null && !state.busy && state.snapshot != null) weeks.getOrNull(index)?.let { runtime.selectWeek(it); onBack() } },
+                minTabWidth = 92.dp * scale,
             )
         }
         item("selector-help") { InfoBanner(AppText.Schedule.HISTORY_HINT + "\n" + AppText.Schedule.WEEK_ZERO_HINT, tone = UiTone.Neutral) }
@@ -92,21 +90,19 @@ public fun ScheduleDetailPage(runtime: ScheduleRuntime, encoded: String, onBack:
         // indication of that was the generic "details" title: the user had to remember which week
         // they had opened. A breadcrumb states the trail instead, and its items are clickable back
         // up the same path.
-        if (courses.isNotEmpty() || week != null) {
-            item("detail-breadcrumb") {
-                val termLabel = snapshot?.term?.name?.takeIf(String::isNotBlank)
-                    ?: AppText.Schedule.WEEKS_TERM_FALLBACK
-                val trail = buildList {
-                    add(BreadcrumbItem(path = "term", text = termLabel))
-                    add(BreadcrumbItem(path = "week", text = AppText.Schedule.weekLabel(week)))
-                    add(BreadcrumbItem(path = "course",
-                        text = courses.firstOrNull()?.title?.ifBlank { null } ?: AppText.Schedule.DETAILS_TITLE))
-                }
-                BreadcrumbBar(items = trail, onItemClick = { index ->
-                    // Only "up" is a real destination: the terminal item is where we already are.
-                    if (index == 0) onBack()
-                })
+        item("detail-breadcrumb") {
+            val termLabel = snapshot?.term?.name?.takeIf(String::isNotBlank)
+                ?: AppText.Schedule.WEEKS_TERM_FALLBACK
+            val trail = buildList {
+                add(BreadcrumbItem(path = "term", text = termLabel))
+                add(BreadcrumbItem(path = "week", text = AppText.Schedule.weekLabel(week)))
+                add(BreadcrumbItem(path = "course",
+                    text = courses.firstOrNull()?.title?.ifBlank { null } ?: AppText.Schedule.DETAILS_TITLE))
             }
+            BreadcrumbBar(items = trail, onItemClick = { index ->
+                // Only "up" is a real destination: the terminal item is where we already are.
+                if (index == 0) onBack()
+            }, insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp))
         }
         // The first course is the one the design draws in full; the rest are the same-slot list.
         courses.firstOrNull()?.let { primary ->
@@ -119,19 +115,23 @@ public fun ScheduleDetailPage(runtime: ScheduleRuntime, encoded: String, onBack:
                         AppText.Schedule.periodRange(compactPeriods(primary.periods)),
                         coursePeriodTimes(primary, state.periods),
                     )
-                    Text(
-                        whenLabel,
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.appSquircleClip(999.dp)
-                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.10f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(percent = 50),
+                        color = MiuixTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            whenLabel,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
             item("detail-fields") {
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
-                    insideMargin = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 6.dp),
                     colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceVariant)) {
                     Column(Modifier.fillMaxWidth()) {
                         // weekText already carries the service's own wording (e.g. "1-20(周)"), so it

@@ -15,8 +15,10 @@ import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
 import io.github.betterzslf.ui.primaryTextActionColors
+import io.github.betterzslf.ui.pageContentPadding
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.betterzslf.ui.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
 
@@ -37,9 +39,7 @@ fun AccountRecoveryContent(
     val dispatch: (RecoveryUiEvent) -> Unit = { if (controls.allows(it)) onEvent(it) }
     Screen(AppText.Recovery.RECOVER_SCHOOL_LOGIN_PASSWORD_TITLE, { dispatch(RecoveryUiEvent.BACK) }) { padding ->
         LazyColumn(Modifier.fillMaxSize().consumeWindowInsets(padding).imePadding(),
-            contentPadding = PaddingValues(start = AppUiTokens.FormPadding, end = AppUiTokens.FormPadding,
-                top = padding.calculateTopPadding() + AppUiTokens.FormPadding,
-                bottom = padding.calculateBottomPadding() + AppUiTokens.FormPadding),
+            contentPadding = pageContentPadding(padding),
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
             item("scope") {
                 InfoBanner(AppText.Recovery.SCHOOL_PASSWORD_RECOVERY_SCOPE_HINT,
@@ -123,14 +123,14 @@ fun AccountRecoveryContent(
             } }
             if (state.busy) item("busy") { LinearProgressIndicator() }
         }
-        OverlayDialog(show = controls.backNotice && (state.sending || state.phase == AccountRecoveryPhase.RESETTING),
+        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.backNotice && (state.sending || state.phase == AccountRecoveryPhase.RESETTING),
             title = AppText.Recovery.AWAITING_SERVICE_RECEIPT,
             summary = AppText.Recovery.REQUEST_POSSIBLY_ACCEPTED_BACK_DOES_NOT_REVOKE_NOTICE,
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_BACK_NOTICE) }) {
             TextButton(AppText.Common.CONTINUE_WAITING, modifier = Modifier.fillMaxWidth(),
                 onClick = { dispatch(RecoveryUiEvent.DISMISS_BACK_NOTICE) })
         }
-        OverlayDialog(show = controls.smsDialogOpen && controls.canSend,
+        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.smsDialogOpen && controls.canSend,
             title = AppText.Recovery.SEND_SMS_CONFIRM_TITLE,
             summary = AppText.Recovery.sendCodeConfirmation(controls.smsMaskedPhone.ifBlank { AppText.Recovery.CURRENT_PHONE_FALLBACK_LABEL }),
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_SMS_CONFIRMATION) }) {
@@ -141,7 +141,7 @@ fun AccountRecoveryContent(
                     onClick = { dispatch(RecoveryUiEvent.CONFIRM_SMS) })
             }
         }
-        OverlayDialog(show = controls.resetDialogOpen && state.phase == AccountRecoveryPhase.PREVIEW,
+        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.resetDialogOpen && state.phase == AccountRecoveryPhase.PREVIEW,
             title = AppText.Recovery.RESET_PASSWORD_AND_LOG_OUT_CONFIRM_TITLE,
             summary = AppText.Recovery.resetConfirmation(controls.resetMaskedPhone),
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_RESET_CONFIRMATION) }) {
@@ -164,7 +164,7 @@ fun AccountRecoveryContent(
 @Composable
 fun RecoveryReceiptContent(cleanupWarning: Boolean, onBack: () -> Unit) {
     Screen(AppText.Recovery.SCHOOL_PASSWORD_RESET_RECEIPT_TITLE, onBack) { padding ->
-        Column(Modifier.padding(padding).padding(AppUiTokens.FormPadding), verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+        Column(Modifier.padding(pageContentPadding(padding)), verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
             InfoBanner(title = if (cleanupWarning) AppText.Recovery.SERVICE_SUCCEEDED_LOCAL_CLEANUP_NOTICE else AppText.Recovery.PASSWORD_RESET_CONFIRMED,
                 message = if (cleanupWarning) AppText.Recovery.PASSWORD_RESET_SUCCEEDED_SESSION_CLEANUP_FAILED_HINT
                 else AppText.Recovery.SESSION_EXITED_LOG_IN_WITH_NEW_PASSWORD_HINT,

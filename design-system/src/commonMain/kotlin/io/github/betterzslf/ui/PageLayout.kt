@@ -1,6 +1,6 @@
 package io.github.betterzslf.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -67,6 +67,7 @@ fun Screen(
         } else {
             SmallTopAppBar(
                 title = title,
+                color = Color.Transparent,
                 defaultWindowInsetsPadding = false,
                 navigationIconPadding = 8.dp,
                 actionIconPadding = AppUiTokens.PagePadding,
@@ -88,10 +89,12 @@ fun ScrollingPage(content: @Composable () -> Unit) = PageFrame(content = content
 @Composable
 private fun PageFrame(toolbar: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     // Keep an overlay host for dialogs and popups, and keep page content out of system insets.
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            toolbar()
-            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) { content() }
+    AppGlassBackground {
+        Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                toolbar()
+                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) { content() }
+            }
         }
     }
 }
@@ -99,8 +102,9 @@ private fun PageFrame(toolbar: @Composable () -> Unit = {}, content: @Composable
 /** A screen whose first content item is its heading, such as the date and greeting on Home. */
 @Composable
 fun PageBody(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)
-        .windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()) { content() }
+    AppGlassBackground {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).clipToBounds()) { content() }
+    }
 }
 
 /** A regular list item, not a sticky header. The list supplies the horizontal page gutter. */

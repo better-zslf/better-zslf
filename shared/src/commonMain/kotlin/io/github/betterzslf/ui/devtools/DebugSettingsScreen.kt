@@ -25,7 +25,8 @@ import io.github.betterzslf.ui.UiTone
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.TabRowWithContour
+import top.yukonga.miuix.kmp.glass.GlassTabRow
+import io.github.betterzslf.ui.LocalGlassBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -84,6 +85,7 @@ fun DebugSettingsScreen(
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
                     insideMargin = PaddingValues(0.dp)) {
                     SwitchPreference(
+                        insideMargin = AppUiTokens.PreferencePadding,
                         title = AppText.DevTools.DEBUG_MODE_TITLE,
                         summary = AppText.DevTools.DEBUG_MODE_SUMMARY + "\n" + AppText.DevTools.DEFAULT_OFF_HINT,
                         checked = enabled,
@@ -94,14 +96,12 @@ fun DebugSettingsScreen(
             item("debug-filter") {
                 // A separate Miuix segmented control, as in P36: no card clipping or competing
                 // inside margins. Let all three tabs share narrow layouts instead of overflowing.
-                TabRowWithContour(
+                GlassTabRow(
                     tabs = listOf(AppText.DevTools.FILTER_ALL, AppText.DevTools.FILTER_ISSUES, AppText.DevTools.FILTER_ERRORS),
-                    selectedTabIndex = levelFilter,
-                    onTabSelected = { levelFilter = it.coerceIn(0, 2) },
-                    minWidth = 0.dp,
-                    itemSpacing = 4.dp,
-                    height = 44.dp,
-                    cornerRadius = 22.dp,
+                    selectedIndex = levelFilter,
+                    onSelect = { levelFilter = it.coerceIn(0, 2) },
+                    backdrop = LocalGlassBackdrop.current,
+                    height = AppUiTokens.TouchTarget,
                 )
             }
             item("debug-local-only") { InfoBanner(AppText.DevTools.LOCAL_ONLY_HINT, tone = UiTone.Neutral) }
@@ -109,6 +109,7 @@ fun DebugSettingsScreen(
                 AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
                     insideMargin = PaddingValues(0.dp)) {
                     ArrowPreference(title = AppText.DevTools.EXPORT,
+                        insideMargin = AppUiTokens.PreferencePadding,
                         summary = AppText.DevTools.logSummary(entries.size, exportText.length),
                         enabled = canExport,
                         onClick = {

@@ -9,13 +9,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.ui.*
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
 
 /** Displaying, skipping, or dismissing this prompt never authenticates. */
 @Composable
 fun ScheduleBindingPromptContent(visible: Boolean, onEvent: (ScheduleBindingUiEvent) -> Unit) {
     val dispatch: (ScheduleBindingUiEvent) -> Unit = { if (visible) onEvent(it) }
-    OverlayDialog(show = visible, title = AppText.Schedule.INTRO_TITLE, summary = AppText.Schedule.INTRO_BODY,
+    GlassDialog(backdrop = LocalPageBackdrop.current, show = visible, title = AppText.Schedule.INTRO_TITLE, summary = AppText.Schedule.INTRO_BODY,
         onDismissRequest = { dispatch(ScheduleBindingUiEvent.PROMPT_DISMISS) }) {
         Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
             InfoBanner(AppText.Schedule.SECURITY_HINT, tone = UiTone.Neutral)

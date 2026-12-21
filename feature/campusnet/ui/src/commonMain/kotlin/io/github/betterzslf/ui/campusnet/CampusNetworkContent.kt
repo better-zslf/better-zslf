@@ -167,6 +167,7 @@ fun CampusNetworkContent(
                             startAction = { PreferenceIcon(MiuixIcons.Glass.Carrier) },
                             summary = if (state.expanded) AppText.CampusNetwork.COLLAPSE_AND_CLEAR_PASSWORD_INPUT else AppText.CampusNetwork.MANUAL_EXPANSION_REQUIRED_HINT,
                             enabled = !state.busy && !state.terminal, holdDownState = state.expanded,
+                            insideMargin = AppUiTokens.PreferencePadding,
                             onClick = { onEvent(CampusNetworkUiEvent.TOGGLE_EXPANDED) })
                     }
                 }

@@ -3,7 +3,11 @@ package io.github.betterzslf.ui.schedule
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import io.github.betterzslf.core.text.AppText
@@ -12,6 +16,7 @@ import io.github.betterzslf.feature.schedule.validateSchedulePeriods
 import io.github.betterzslf.feature.schedule.runtime.ScheduleRuntime
 import io.github.betterzslf.feature.schedule.runtime.atServiceHours
 import io.github.betterzslf.ui.*
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 
@@ -58,16 +63,22 @@ public fun SchedulePeriodsPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
                     Text(AppText.Schedule.periodLabel(period.number))
                     if (!editing) Text("${period.start}–${period.end}") else {
                         // Stacked fields remain reachable on 320dp / large fonts / an open IME.
-                        TextField(period.start, { value ->
-                            editor = editor.change(index, start = value); previewContext = null; confirm = false; notice = null
-                        }, label = AppText.Schedule.START_FIELD, singleLine = true, enabled = !saving && state.owner != null && state.boundAccount != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.FieldRadius)
-                        TextField(period.end, { value ->
-                            editor = editor.change(index, end = value); previewContext = null; confirm = false; notice = null
-                        }, label = AppText.Schedule.END_FIELD, singleLine = true, enabled = !saving && state.owner != null && state.boundAccount != null,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.FieldRadius)
+                        PeriodTimeField(
+                            value = period.start,
+                            label = AppText.Schedule.START_FIELD,
+                            enabled = !saving && state.owner != null && state.boundAccount != null,
+                            onValueChange = { value ->
+                                editor = editor.change(index, start = value); previewContext = null; confirm = false; notice = null
+                            },
+                        )
+                        PeriodTimeField(
+                            value = period.end,
+                            label = AppText.Schedule.END_FIELD,
+                            enabled = !saving && state.owner != null && state.boundAccount != null,
+                            onValueChange = { value ->
+                                editor = editor.change(index, end = value); previewContext = null; confirm = false; notice = null
+                            },
+                        )
                         if (index in invalidRows) InfoBanner(AppText.Schedule.PERIODS_INVALID, tone = UiTone.Warning)
                     }
                 }
@@ -120,4 +131,34 @@ public fun SchedulePeriodsPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** State-backed Miuix field; external resets re-seed the text without disturbing an active edit. */
+@Composable
+private fun PeriodTimeField(
+    value: String,
+    label: String,
+    enabled: Boolean,
+    onValueChange: (String) -> Unit,
+) {
+    val fieldState = rememberTextFieldState(initialText = value)
+    val latestValue by rememberUpdatedState(value)
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    LaunchedEffect(value, fieldState) {
+        if (fieldState.text.toString() != value) fieldState.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(fieldState) {
+        snapshotFlow { fieldState.text.toString() }.collect { text ->
+            if (text != latestValue) latestOnValueChange(text)
+        }
+    }
+    TextField(
+        state = fieldState,
+        modifier = Modifier.fillMaxWidth(),
+        label = label,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+        lineLimits = TextFieldLineLimits.SingleLine,
+        cornerRadius = AppUiTokens.FieldRadius,
+    )
 }

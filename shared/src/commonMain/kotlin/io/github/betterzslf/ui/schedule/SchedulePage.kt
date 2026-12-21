@@ -317,16 +317,11 @@ private fun ScheduleDayBody(
         // Let the native strip scroll rather than squeezing seven hit targets onto a narrow phone.
         // Indices are relative to the visible subset, not ISO weekday numbers.
         val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-        TabRowWithContour(
+        AppScrollableTabs(
             tabs = visibleDays.map { AppText.Schedule.dayLabel(it) },
-            selectedTabIndex = visibleDays.indexOf(activeDay),
-            onTabSelected = { index -> visibleDays.getOrNull(index)?.let(onSelectDay) },
-            modifier = Modifier.fillMaxWidth(),
-            minWidth = 54.dp * scale, maxWidth = 82.dp * scale,
-            height = maxOf(58.dp, 34.dp * scale + 16.dp), cornerRadius = 12.dp,
-            colors = TabRowDefaults.tabRowColors(backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-                selectedBackgroundColor = MiuixTheme.colorScheme.primaryContainer,
-                selectedContentColor = MiuixTheme.colorScheme.onPrimaryContainer),
+            selectedIndex = visibleDays.indexOf(activeDay),
+            onSelect = { index -> visibleDays.getOrNull(index)?.let(onSelectDay) },
+            minTabWidth = 54.dp * scale,
         )
         val courses = scheduleDayCourses(snapshot, week, activeDay)
         if (courses.isEmpty() && scheduleCanConcludeDayEmpty(snapshot, week, activeDay)) {
@@ -369,7 +364,7 @@ private fun ScheduleDayCard(
     AppCard(
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = description },
         cornerRadius = 14.dp,
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 12.dp),
         showIndication = true,
         onClick = onOpen,
         colors = CardDefaults.defaultColors(color = palette.background),

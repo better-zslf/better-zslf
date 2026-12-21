@@ -22,7 +22,7 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
         PageList(title = state.title) {
             item("services-intro") {
                 Text(state.introduction, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body2, modifier = Modifier.padding(horizontal = 4.dp))
+                    style = MiuixTheme.textStyles.body2)
             }
             state.sections.forEach { section ->
                 item("section:${section.id}:title") { SectionTitle(section.title) }
@@ -31,7 +31,7 @@ fun ServicesContent(state: ServicesUiState, onEvent: (ServicesEvent) -> Unit) {
                         section.entries.forEach { entry ->
                             ArrowPreference(title = entry.title, summary = entry.summary,
                                 enabled = entry.enabled,
-                                insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 12.dp),
+                                insideMargin = AppUiTokens.PreferencePadding,
                                 onClick = { state.eventFor(entry.id)?.let(onEvent) },
                                 startAction = { PreferenceIcon(entry.symbol.vector(), entry.accent.color()) })
                         }

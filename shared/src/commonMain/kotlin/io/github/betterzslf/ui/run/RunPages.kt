@@ -2,13 +2,11 @@ package io.github.betterzslf.ui.run
 
 import io.github.betterzslf.core.text.AppText
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,7 +110,7 @@ private fun RunDetailPage(graph: AppGraph, page: Route.Page, open: (NavKey) -> U
     val detail = remember(query.data, selection) { query.data?.value?.let { data -> selection?.let(data::withQueryContext) ?: data } }
     val settings by graph.settings.settings.collectAsState()
     Screen(AppText.Run.TASK_DETAIL_TITLE, back, actions = { TextButton(AppText.Common.REFRESH, enabled = !query.loading, onClick = { refresh++ }) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(AppUiTokens.PagePadding), verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+        PageList(padding) {
             runFeedback(query, { refresh++ })
             if (detail != null) {
                 item("map") { RunMapPreview(graph, detail.walkPaths.mapIndexed { index, points -> AppText.Run.recommendedPath(index + 1) to points }, detail.checkpoints, role = RunMapRole.RECOMMENDED, height = 200.dp) }
@@ -224,7 +222,7 @@ private fun RunRecordPage(graph: AppGraph, page: Route.Page, back: () -> Unit) {
     val record = remember(recordQuery.data) { recordQuery.data?.value }
     val points = remember(trackQuery.data, record) { trackQuery.data?.items.orEmpty().ifEmpty { record?.points.orEmpty() } }
     Screen(AppText.Run.RUN_SCORES_TITLE, back, actions = { TextButton(AppText.Common.QUERY_AGAIN, enabled = !recordQuery.loading && !trackQuery.loading, onClick = { refresh++ }) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentPadding = PaddingValues(AppUiTokens.PagePadding), verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+        PageList(padding) {
             runFeedback(recordQuery, { refresh++ }, "record")
             runFeedback(trackQuery, { refresh++ }, "track")
             item("map") { RunMapPreview(graph, listOf(AppText.Run.SERVER_TRACK_TITLE to points), role = RunMapRole.ACTUAL, height = 260.dp) }

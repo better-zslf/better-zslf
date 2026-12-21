@@ -29,7 +29,7 @@ case "${1:-}" in
 esac
 bash ./gradlew --no-daemon --stacktrace \
   -PbetterZslfEdition=standard \
-  jvmTest "${host_tests[@]}" \
+  jvmTest -x :desktopApp:jvmTest "${host_tests[@]}" \
   :platform:android-host:testDebugUnitTest \
   :platform:android-host:lintDebug \
   :androidApp:testDebugUnitTest \

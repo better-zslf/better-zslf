@@ -15,6 +15,7 @@ class ServiceDirectoryTest {
         val directory = ServiceDirectory(publicOnly)
         val entries = directory.state.sections.flatMap { it.entries }
         assertEquals(6, entries.size)
+        assertEquals(entries.size, entries.map { it.symbol }.distinct().size)
         entries.forEach { entry ->
             assertTrue(entry.id.value.startsWith("public."))
             assertTrue(StandardNavigation.accepts(assertNotNull(directory.routeFor(ServicesEvent.Selected(entry.id)))))

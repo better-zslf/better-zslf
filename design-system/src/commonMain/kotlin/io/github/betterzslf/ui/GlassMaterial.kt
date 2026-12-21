@@ -247,7 +247,7 @@ fun Modifier.appCardSheen(cornerRadius: Dp = AppUiTokens.CardRadius, height: Dp 
     }
 
 /**
- * The one card every screen uses: squircle curvature, a 1dp rim and the themed depth shadow.
+ * Grouped lists use the stock opaque Miuix squircle; only raised focus cards get depth and a rim.
  *
  * Deliberately a drop-in for `Miuix Card` at every existing call site — it adds material and
  * nothing else, not even a width or margin default.
@@ -261,7 +261,7 @@ fun AppCard(
     cornerRadius: Dp = AppUiTokens.CardRadius,
     insideMargin: PaddingValues = CardDefaults.InsideMargin,
     colors: CardColors = CardDefaults.defaultColors(),
-    elevated: Boolean = true,
+    elevated: Boolean = false,
     sheen: Boolean = false,
     pressFeedbackType: PressFeedbackType = PressFeedbackType.None,
     showIndication: Boolean = false,
@@ -271,7 +271,7 @@ fun AppCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        modifier = modifier.appCard(cornerRadius = cornerRadius, elevated = elevated),
+        modifier = if (elevated) modifier.appCard(cornerRadius = cornerRadius) else modifier,
         cornerRadius = cornerRadius,
         insideMargin = insideMargin,
         colors = colors,

@@ -1,15 +1,12 @@
 package io.github.betterzslf.ui.schedule
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -25,11 +22,10 @@ import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.betterzslf.ui.AppCard
-import io.github.betterzslf.ui.appSquircleClip
 
 internal object ScheduleRoutes {
     const val ROOT = "schedule"
@@ -243,11 +239,7 @@ private fun ScheduleBoardCardContainer(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/**
- * Header row: the large title is supplied by the host TopAppBar (shared `title1`), so this row
- * draws only the week pill (primary, radius 18, height 36) and the right-aligned range/today
- * label.
- */
+/** The page heading scrolls with the board. The week action stays separate from the range label. */
 @Composable
 private fun ScheduleHeader(
     week: Int,
@@ -270,18 +262,13 @@ private fun ScheduleHeader(
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            Modifier.heightIn(min = AppUiTokens.TouchTarget).appSquircleClip(AppUiTokens.ButtonRadius)
-                .background(MiuixTheme.colorScheme.primary)
-                .clickableNoRipple(onWeekClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(AppText.Schedule.weekLabel(week), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onPrimary)
-            Text("▾", fontSize = 11.sp, color = MiuixTheme.colorScheme.onPrimary,
-                modifier = Modifier.clearAndSetSemantics { })
+        Button(onClick = onWeekClick, colors = primaryActionColors(),
+            minHeight = AppUiTokens.TouchTarget, cornerRadius = AppUiTokens.ButtonRadius,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(AppText.Schedule.weekLabel(week), style = MiuixTheme.textStyles.body2,
+                fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.width(6.dp))
+            Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null, modifier = Modifier.size(14.dp).rotate(90f))
         }
         Text(
             when {
@@ -327,24 +314,20 @@ private fun ScheduleDayBody(
     }
     val nowMinutes = remember(now) { scheduleSchoolMinutes(now) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // The design still needs a way to reach other days, so the strip stays; it is drawn
-        // with the same primary pill as the week selector rather than a second Miuix tab row.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (day in visibleDays) {
-                val selected = day == activeDay
-                Box(
-                    Modifier.weight(1f).height(36.dp).appSquircleClip(10.dp)
-                        .background(if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceVariant)
-                        .semantics { contentDescription = AppText.Schedule.dayLabel(day) }
-                        .clickableNoRipple { onSelectDay(day) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(AppText.Schedule.shortDayLabel(day), fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
-        }
+        // Let the native strip scroll rather than squeezing seven hit targets onto a narrow phone.
+        // Indices are relative to the visible subset, not ISO weekday numbers.
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        TabRowWithContour(
+            tabs = visibleDays.map { AppText.Schedule.dayLabel(it) },
+            selectedTabIndex = visibleDays.indexOf(activeDay),
+            onTabSelected = { index -> visibleDays.getOrNull(index)?.let(onSelectDay) },
+            modifier = Modifier.fillMaxWidth(),
+            minWidth = 54.dp * scale, maxWidth = 82.dp * scale,
+            height = maxOf(58.dp, 34.dp * scale + 16.dp), cornerRadius = 12.dp,
+            colors = TabRowDefaults.tabRowColors(backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+                selectedBackgroundColor = MiuixTheme.colorScheme.primaryContainer,
+                selectedContentColor = MiuixTheme.colorScheme.onPrimaryContainer),
+        )
         val courses = scheduleDayCourses(snapshot, week, activeDay)
         if (courses.isEmpty() && scheduleCanConcludeDayEmpty(snapshot, week, activeDay)) {
             Text(AppText.Schedule.DAY_EMPTY, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)

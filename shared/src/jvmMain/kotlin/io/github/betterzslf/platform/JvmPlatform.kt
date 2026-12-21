@@ -8,6 +8,9 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import top.yukonga.miuix.kmp.basic.Text
 
+// The JVM host is a local preview, not a shipping product.
+internal actual val isDeveloperBuild: Boolean get() = true
+
 actual fun createPlatformServices(): PlatformServices = object : PlatformServices {
     private val values = mutableMapOf<String, String>()
     override val storage = object : KeyValueStore {

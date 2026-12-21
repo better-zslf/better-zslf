@@ -10,12 +10,16 @@ value class ServiceEntryId(val value: String) {
 
 enum class ServiceAccent { Primary, Positive, Warning, Secondary, Neutral }
 
+/** Semantic artwork only; the presentation layer does not depend on a UI toolkit. */
+enum class ServiceSymbol { Activity, Connection, Book, Clock, Download, Info, Temperature, Grid }
+
 data class ServiceEntryUi(
     val id: ServiceEntryId,
     val title: String,
     val accent: ServiceAccent,
     val summary: String? = null,
     val enabled: Boolean = true,
+    val symbol: ServiceSymbol = ServiceSymbol.Grid,
 ) {
     init { require(title.isNotBlank()) }
 }

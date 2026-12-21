@@ -50,6 +50,18 @@ class AppContractsTest {
         assertEquals(60, SettingsStore(memory).settings.value.samplingSeconds)
     }
 
+    @Test fun releaseIgnoresDeveloperOptionsOnRestoreAndWrite() {
+        val memory = MemoryStore()
+        val development = SettingsStore(memory, allowDeveloperOptions = true)
+        assertTrue(development.update { it.copy(debugMode = true, theme = "Dark") })
+        assertTrue(development.settings.value.debugMode)
+        val production = SettingsStore(memory)
+        assertEquals(false, production.settings.value.debugMode)
+        assertEquals("Dark", production.settings.value.theme)
+        assertTrue(production.update { it.copy(debugMode = true) })
+        assertEquals(false, SettingsStore(memory, allowDeveloperOptions = true).settings.value.debugMode)
+    }
+
     @Test fun malformedSettingsRecoverToDefaults() {
         val memory = MemoryStore()
         memory.put("settings.v1", "not-json")

@@ -3,11 +3,10 @@ package io.github.betterzslf.ui.schedule
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,7 +20,6 @@ import io.github.betterzslf.ui.*
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.betterzslf.ui.appSquircleClip
 import top.yukonga.miuix.kmp.basic.BreadcrumbBar
 import top.yukonga.miuix.kmp.basic.BreadcrumbItem
 
@@ -41,60 +39,28 @@ public fun ScheduleTermWeekPage(runtime: ScheduleRuntime, onBack: () -> Unit) {
         }
         scheduleRuntimeMessage(state)?.let { message -> item("selector-message") { InfoBanner(message, tone = UiTone.Warning) } }
         item("selector-term-title") { SectionTitle(AppText.Schedule.TERMS) }
-        // Ardot P40: terms are full-width pills in a wrapping row, the selected one filled primary.
+        // Native contour rows scroll horizontally instead of shrinking term/week labels on narrow phones.
         item("selector-terms") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                terms.chunked(2).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { term ->
-                            val selected = term.id == state.snapshot?.term?.id
-                            Box(Modifier.weight(1f)) {
-                                Button(
-                                    onClick = { scope.launch { runtime.selectTerm(term.id) } },
-                                    enabled = state.owner != null && !state.busy,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minHeight = 44.dp,
-                                    cornerRadius = 22.dp,
-                                    colors = if (selected) primaryActionColors() else ButtonDefaults.buttonColors(),
-                                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                ) {
-                                    Text(term.name + if (selected) "" else optionalSuffix(term),
-                                        fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                        repeat(2 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-                if (terms.size < state.terms.size) {
-                    Text(AppText.Schedule.TERMS_TRIMMED_HINT, fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                }
-            }
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            TabRowWithContour(
+                tabs = terms.map { it.name + if (it.id == state.snapshot?.term?.id) "" else optionalSuffix(it) },
+                selectedTabIndex = terms.indexOfFirst { it.id == state.snapshot?.term?.id }.coerceAtLeast(0),
+                onTabSelected = { index -> if (state.owner != null && !state.busy) terms.getOrNull(index)?.let { term -> scope.launch { runtime.selectTerm(term.id) } } },
+                modifier = Modifier.fillMaxWidth(), minWidth = 144.dp * scale, maxWidth = 260.dp * scale,
+                height = maxOf(58.dp, 34.dp * scale + 16.dp), cornerRadius = 12.dp,
+            )
+            if (terms.size < state.terms.size) Text(AppText.Schedule.TERMS_TRIMMED_HINT, fontSize = 12.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.padding(top = 8.dp))
         }
         item("selector-weeks-title") { SectionTitle(AppText.Schedule.WEEKS) }
         item("selector-weeks") {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                weeks.chunked(4).forEach { group ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        group.forEach { week ->
-                            val selected = week == state.selectedWeek
-                            Box(Modifier.weight(1f)) {
-                                Button(
-                                    onClick = { runtime.selectWeek(week); onBack() },
-                                    enabled = state.owner != null && !state.busy && state.snapshot != null,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minHeight = 40.dp,
-                                    cornerRadius = 20.dp,
-                                    colors = if (selected) primaryActionColors() else ButtonDefaults.buttonColors(),
-                                    insideMargin = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                                ) { Text(AppText.Schedule.weekLabel(week), fontSize = 13.sp, maxLines = 1) }
-                            }
-                        }
-                        repeat(4 - group.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            TabRowWithContour(
+                tabs = weeks.map(AppText.Schedule::weekLabel), selectedTabIndex = weeks.indexOf(state.selectedWeek).coerceAtLeast(0),
+                onTabSelected = { index -> if (state.owner != null && !state.busy && state.snapshot != null) weeks.getOrNull(index)?.let { runtime.selectWeek(it); onBack() } },
+                modifier = Modifier.fillMaxWidth(), minWidth = 92.dp * scale, maxWidth = 144.dp * scale,
+                height = maxOf(56.dp, 34.dp * scale + 14.dp), cornerRadius = 12.dp,
+            )
         }
         item("selector-help") { InfoBanner(AppText.Schedule.HISTORY_HINT + "\n" + AppText.Schedule.WEEK_ZERO_HINT, tone = UiTone.Neutral) }
     } }

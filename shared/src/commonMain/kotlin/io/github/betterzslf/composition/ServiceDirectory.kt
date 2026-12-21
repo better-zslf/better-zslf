@@ -25,16 +25,16 @@ internal class ServiceDirectory(contributions: ApplicationContributions) {
 
     val state = ServicesUiState(AppText.Services.TITLE, AppText.Services.INTRO, listOf(
         ServiceSectionUi("campus", AppText.Services.GROUP_CAMPUS_LIFE, listOf(
-            entry("public.run", AppText.Services.CAMPUS_RUN, ServiceAccent.Primary),
-            entry("public.dorm-network", AppText.Services.DORM_NETWORK_LOGIN, ServiceAccent.Warning),
+            entry("public.run", AppText.Services.CAMPUS_RUN, ServiceAccent.Primary, ServiceSymbol.Activity),
+            entry("public.dorm-network", AppText.Services.DORM_NETWORK_LOGIN, ServiceAccent.Warning, ServiceSymbol.Connection),
         ) + productEntries.map { it.entry }),
         ServiceSectionUi("academic", AppText.Services.GROUP_ACADEMIC, listOf(
-            entry("public.schedule-manage", AppText.Services.ACADEMIC_MANAGE, ServiceAccent.Secondary),
-            entry("public.schedule-periods", AppText.Services.PERIOD_CALIBRATION, ServiceAccent.Secondary),
+            entry("public.schedule-manage", AppText.Services.ACADEMIC_MANAGE, ServiceAccent.Secondary, ServiceSymbol.Book),
+            entry("public.schedule-periods", AppText.Services.PERIOD_CALIBRATION, ServiceAccent.Secondary, ServiceSymbol.Clock),
         )),
         ServiceSectionUi("app", AppText.Services.GROUP_APP, listOf(
-            entry("public.updates", AppText.Services.APP_UPDATE, ServiceAccent.Neutral),
-            entry("public.about", AppText.Services.ABOUT_APP, ServiceAccent.Neutral),
+            entry("public.updates", AppText.Services.APP_UPDATE, ServiceAccent.Neutral, ServiceSymbol.Download),
+            entry("public.about", AppText.Services.ABOUT_APP, ServiceAccent.Neutral, ServiceSymbol.Info),
         )),
     ))
 
@@ -42,5 +42,6 @@ internal class ServiceDirectory(contributions: ApplicationContributions) {
         is ServicesEvent.Selected -> state.eventFor(event.id)?.let { routes[it.id] }
     }
 
-    private fun entry(id: String, title: String, accent: ServiceAccent) = ServiceEntryUi(ServiceEntryId(id), title, accent)
+    private fun entry(id: String, title: String, accent: ServiceAccent, symbol: ServiceSymbol) =
+        ServiceEntryUi(ServiceEntryId(id), title, accent, symbol = symbol)
 }

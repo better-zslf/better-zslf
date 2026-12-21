@@ -3,24 +3,20 @@ package io.github.betterzslf.ui
 import io.github.betterzslf.core.text.AppText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import io.github.betterzslf.AppGraph
 import io.github.betterzslf.Route
 import io.github.betterzslf.ui.content.ContentPage
-import io.github.betterzslf.composition.ContributedAction
-import io.github.betterzslf.feature.run.api.RunPreviewSelection
 import top.yukonga.miuix.kmp.nav.core.NavKey
+import io.github.betterzslf.platform.isDeveloperBuild
 import io.github.betterzslf.ui.run.RunFeaturePage
 import io.github.betterzslf.ui.run.RunTaskList
 import io.github.betterzslf.ui.campusnet.CampusNetworkFeaturePage
 import io.github.betterzslf.ui.update.AppUpdatePage
-import androidx.compose.foundation.clickable
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 
@@ -47,8 +43,9 @@ fun FeaturePage(graph: AppGraph, page: Route.Page, onOpen: (NavKey) -> Unit, onB
         "updates" -> AppUpdatePage(graph.platform.versionName, graph.githubUpdates, graph.appUpdater, graph.platform::openUrl, onBack,
             policy = graph.productIdentity.updatePolicy)
         "about" -> AboutScreen(graph, onBack) { onOpen(Route.Page("updates", title = AppText.Updates.VERSION_UPDATE_TITLE)) }
-        "devtools" -> DebugSettingsPage(graph, onBack)
-        else -> UnknownPage(page, onBack)
+        else -> if (isDeveloperBuild && page.kind == "devtools" && graph.settings.settings.value.debugMode) {
+            DebugSettingsPage(graph, onBack)
+        } else UnknownPage(page, onBack)
     }
 }
 
@@ -73,36 +70,19 @@ private fun FeedbackScreen(graph: AppGraph, back: () -> Unit) {
 
 @Composable
 private fun AboutScreen(graph: AppGraph, back: () -> Unit, openUpdates: () -> Unit) {
-    val settings by graph.settings.settings.collectAsState()
-    var versionTaps by remember { mutableIntStateOf(0) }
-    var tapNotice by remember { mutableStateOf("") }
     Screen(AppText.App.ABOUT_APP_TITLE, back) { padding -> PageList(padding) {
         item { Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AppBrandMark()
             Text(AppText.App.CAMPUS_LIFE_WELCOME_TITLE, style = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.title2)
             Text(graph.productIdentity.displayName, color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary)
-            // Five taps on the version string toggle the local developer option; nothing is sent anywhere.
-            Text(AppText.Content.aboutVersion(graph.platform.versionName),
-                color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary,
-                modifier = Modifier.heightIn(min = 48.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(AppUiTokens.FieldRadius))
-                    .background(top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.primary.copy(alpha = 0.09f))
-                    .clickable(role = Role.Button) {
-                    if (!settings.debugMode) {
-                        versionTaps++
-                        tapNotice = if (versionTaps >= DEVELOPER_TAP_COUNT) "" else AppText.DevTools.tapHint(DEVELOPER_TAP_COUNT - versionTaps)
-                        if (versionTaps >= DEVELOPER_TAP_COUNT) {
-                            versionTaps = 0
-                            graph.settings.update { it.copy(debugMode = true) }
-                            tapNotice = AppText.DevTools.ENABLED_NOTICE
-                        }
-                    } else {
-                        tapNotice = AppText.DevTools.ALREADY_ENABLED_HINT
-                    }
-                }.padding(horizontal = 14.dp, vertical = 8.dp)
-                    .wrapContentHeight(androidx.compose.ui.Alignment.CenterVertically))
-            if (tapNotice.isNotBlank()) Text(tapNotice, color = top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            val version = AppText.Content.aboutVersion(graph.platform.versionName)
+            if (isDeveloperBuild) DeveloperVersion(graph, version)
+            else Text(version, style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.appSquircleClip(AppUiTokens.FieldRadius)
+                    .background(MiuixTheme.colorScheme.primaryContainer)
+                    .padding(horizontal = 14.dp, vertical = 6.dp))
         } }
         item { InfoBanner(AppText.App.INDEPENDENT_CLIENT_DESCRIPTION, tone = UiTone.Neutral) }
         item { InfoBanner(graph.productIdentity.privacySummary,
@@ -112,6 +92,24 @@ private fun AboutScreen(graph: AppGraph, back: () -> Unit, openUpdates: () -> Un
             ArrowPreference(AppText.App.PROJECT_SOURCE_LABEL, onClick = { graph.platform.openUrl("https://github.com/better-zslf/better-zslf") })
         } }
     } }
+}
+
+@Composable
+private fun DeveloperVersion(graph: AppGraph, version: String) {
+    var taps by remember { mutableIntStateOf(0) }
+    var notice by remember { mutableStateOf("") }
+    TextButton(version, minHeight = AppUiTokens.TouchTarget, onClick = {
+        notice = when {
+            graph.settings.settings.value.debugMode -> AppText.DevTools.ALREADY_ENABLED_HINT
+            ++taps < DEVELOPER_TAP_COUNT -> AppText.DevTools.tapHint(DEVELOPER_TAP_COUNT - taps)
+            else -> {
+                taps = 0
+                if (graph.settings.update { it.copy(debugMode = true) }) AppText.DevTools.ENABLED_NOTICE
+                else AppText.Settings.SAVE_FAILED_PREVIOUS_SETTINGS_RETAINED_NOTICE
+            }
+        }
+    })
+    if (notice.isNotBlank()) Text(notice, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
 }
 
 /** Consecutive taps on the version string required before the developer option appears. */

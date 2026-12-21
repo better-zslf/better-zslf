@@ -37,14 +37,15 @@ fun RunTaskListContent(
         PullToRefresh(state.loading, { dispatch(RunListUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
             refreshTexts = appRefreshTexts()) {
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding,
+            LazyColumn(Modifier.fillMaxSize().verticalScrollBar(list), state = list, contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 item("filters") {
                     val filters = listOf(RunTaskFilter.ALL, RunTaskFilter.UNFINISHED, RunTaskFilter.FINISHED)
-                    TabRow(tabs = listOf(AppText.Common.ALL, AppText.Common.INCOMPLETE, AppText.Common.COMPLETED),
+                    TabRowWithContour(tabs = listOf(AppText.Common.ALL, AppText.Common.INCOMPLETE, AppText.Common.COMPLETED),
                         selectedTabIndex = filters.indexOf(state.filter).coerceAtLeast(0),
                         onTabSelected = { index -> if (!state.loading) filters.getOrNull(index)?.let(onFilter) },
-                        cornerRadius = AppUiTokens.ButtonRadius, height = 44.dp)
+                        modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp, height = 58.dp, maxWidth = 144.dp,
+                        colors = TabRowDefaults.tabRowColors(selectedContentColor = MiuixTheme.colorScheme.primary))
                 }
                 if (!state.signedIn) item("login") { RunEmpty(AppText.Auth.LOGIN_REQUIRED, AppText.Run.CURRENT_ACCOUNT_TASKS_ONLY_HINT) }
                 if (state.loading) item("loading") {

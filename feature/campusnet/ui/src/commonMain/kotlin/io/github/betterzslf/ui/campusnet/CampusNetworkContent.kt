@@ -3,6 +3,11 @@ package io.github.betterzslf.ui.campusnet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import io.github.betterzslf.ui.PreferenceIcon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.Carrier
+import top.yukonga.miuix.kmp.icon.glass.Hotspot
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -32,7 +37,8 @@ import io.github.betterzslf.ui.pageContentPadding
 import io.github.betterzslf.ui.pageHeading
 import io.github.betterzslf.ui.primaryTextActionColors
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import io.github.betterzslf.ui.LocalPageBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
@@ -89,7 +95,9 @@ fun CampusNetworkContent(
         PullToRefresh(state.loading, { onEvent(CampusNetworkUiEvent.REFRESH) },
             modifier = Modifier.fillMaxSize().consumeWindowInsets(padding), contentPadding = padding,
             refreshTexts = appRefreshTexts()) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding,
+            val list = rememberLazyListState()
+            LazyColumn(Modifier.fillMaxSize().verticalScrollBar(list, trackPadding = PaddingValues(bottom = listPadding.calculateBottomPadding())),
+                state = list, contentPadding = listPadding,
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 if (!controls.canGoBack) pageHeading(title, refresh)
                 item("connection") {
@@ -156,6 +164,7 @@ fun CampusNetworkContent(
                 item("operation-toggle") {
                     AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius) {
                         ArrowPreference(AppText.CampusNetwork.CARRIER_PASSWORD_ACTIONS_TITLE,
+                            startAction = { PreferenceIcon(MiuixIcons.Glass.Carrier) },
                             summary = if (state.expanded) AppText.CampusNetwork.COLLAPSE_AND_CLEAR_PASSWORD_INPUT else AppText.CampusNetwork.MANUAL_EXPANSION_REQUIRED_HINT,
                             enabled = !state.busy && !state.terminal, holdDownState = state.expanded,
                             onClick = { onEvent(CampusNetworkUiEvent.TOGGLE_EXPANDED) })
@@ -225,7 +234,8 @@ fun CampusNetworkContent(
                 }
             }
         }
-        OverlayDialog(show = controls.finalDialogOpen && state.phase == CampusPasswordPhase.PREVIEW,
+        GlassDialog(backdrop = LocalPageBackdrop.current,
+            show = controls.finalDialogOpen && state.phase == CampusPasswordPhase.PREVIEW,
             title = AppText.CampusNetwork.CARRIER_PASSWORD_FINAL_CONFIRM_TITLE,
             summary = AppText.CampusNetwork.passwordTarget(controls.finalMaskedAccount),
             onDismissRequest = { onEvent(CampusNetworkUiEvent.DISMISS_CONFIRMATION) }) {
@@ -297,9 +307,16 @@ private fun CampusConnectionCard(
             Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                        if (state == CampusConnectionState.Connecting) CircularProgressIndicator(modifier = Modifier.fillMaxSize(), strokeWidth = 2.dp)
-                        else Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        if (state == CampusConnectionState.Connecting) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
+                        } else {
+                            PreferenceIcon(if (state == CampusConnectionState.Online) MiuixIcons.Glass.Hotspot
+                                else MiuixIcons.Glass.Carrier, accent)
+                            Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
+                                .background(MiuixTheme.colorScheme.surfaceContainer).padding(2.dp)
+                                .clip(CircleShape).background(accent))
+                        }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

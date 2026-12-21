@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,8 +58,11 @@ fun AccountLoginPage(
 ) {
     Screen(title, onBack) { padding ->
         Box(Modifier.fillMaxSize().imePadding(), contentAlignment = Alignment.TopCenter) {
+            val state = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.widthIn(max = AccountLoginColumnWidth).fillMaxSize(),
+                state = state, overscrollEffect = null,
+                modifier = Modifier.widthIn(max = AccountLoginColumnWidth).fillMaxSize()
+                    .verticalScrollBar(state).overScrollVertical(),
                 contentPadding = pageContentPadding(padding),
                 verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),
             ) {

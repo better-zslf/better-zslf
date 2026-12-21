@@ -35,12 +35,17 @@ import io.ktor.client.engine.okhttp.OkHttp
 object AndroidPlatform {
     internal lateinit var context: Context
     internal var versionName: String = "development"
+    internal val debuggable: Boolean
+        get() = ::context.isInitialized &&
+            (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
     fun initialize(context: Context, versionName: String) {
         this.context = context.applicationContext
         LocationAndroidContext.initialize(context)
         this.versionName = versionName
     }
 }
+
+internal actual val isDeveloperBuild: Boolean get() = AndroidPlatform.debuggable
 
 actual fun createPlatformServices(): PlatformServices = object : PlatformServices {
     override val storage: KeyValueStore = newAndroidEncryptedStore(AndroidPlatform.context)

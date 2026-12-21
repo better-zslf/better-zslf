@@ -38,7 +38,8 @@ fun RunRecordsContent(
             val listPadding = pageContentPadding(padding, LocalLayoutDirection.current)
             PullToRefresh(state.loading, { dispatch(RunListUiEvent.REFRESH) }, modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
                 contentPadding = padding, refreshTexts = appRefreshTexts()) {
-                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                LazyColumn(Modifier.fillMaxSize().verticalScrollBar(list), state = list,
+                    contentPadding = listPadding, verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
                     item("summary") { MetricStrip(listOf(
                         UiMetric(state.rows.size.toString(), AppText.Run.LOADED_RECORDS_LABEL),
                         UiMetric(RunDisplay.distance(state.minimumDistanceMeters, state.metricUnits), AppText.Run.SCHEDULE_REQUIREMENT_LABEL),

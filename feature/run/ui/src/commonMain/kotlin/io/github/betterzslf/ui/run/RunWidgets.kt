@@ -1,17 +1,20 @@
 package io.github.betterzslf.ui.run
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.Download
+import top.yukonga.miuix.kmp.icon.glass.OutdoorSports
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,9 +22,7 @@ import androidx.compose.ui.unit.sp
 import io.github.betterzslf.ui.*
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Run-page primitives use the same actual Miuix buttons/cards as the shared shell. */
@@ -54,50 +55,39 @@ fun RunStatus(text: String, tone: UiTone = UiTone.Neutral) {
         UiTone.Info -> MiuixTheme.colorScheme.primary
         UiTone.Neutral -> MiuixTheme.colorScheme.onSurfaceVariantSummary
     }
-    Text(text, modifier = Modifier.background(color.copy(alpha = 0.10f), RoundedCornerShape(20.dp)).padding(horizontal = 10.dp, vertical = 5.dp),
-        color = color, fontSize = 12.sp)
+    Row(Modifier.appSquircleClip(20.dp).background(color.copy(alpha = 0.10f))
+        .padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(6.dp).background(color, androidx.compose.foundation.shape.CircleShape))
+        Text(text, style = MiuixTheme.textStyles.subtitle, color = MiuixTheme.colorScheme.onSurface)
+    }
 }
 
 /** Debug/server fields stay reachable without becoming the primary page content. */
 @Composable
 fun RunDisclosure(title: String, content: @Composable ColumnScope.() -> Unit) {
     var expanded by remember(title) { mutableStateOf(false) }
-    RunCard {
-        TextButton(title, onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(vertical = 6.dp, horizontal = 0.dp))
-        if (expanded) Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    AppCard(modifier = Modifier.fillMaxWidth().animateContentSize(), insideMargin = PaddingValues(0.dp)) {
+        BasicComponent(title = title, role = Role.Button, onClick = { expanded = !expanded },
+            insideMargin = PaddingValues(AppUiTokens.CardPadding), endActions = {
+                Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f))
+            })
+        if (expanded) Column(Modifier.fillMaxWidth().padding(horizontal = AppUiTokens.CardPadding)
+            .padding(bottom = AppUiTokens.CardPadding), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
     }
 }
 
 @Composable
 fun RunMetricGrid(metrics: List<UiMetric>) {
-    Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
-        metrics.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
-                row.forEach { metric ->
-                    RunCard(Modifier.weight(1f)) {
-                        Text(metric.value, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text(metric.label, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
-        }
-    }
+    MetricStrip(metrics)
 }
 
 @Composable
 internal fun RunFileGlyph() {
     val color = MiuixTheme.colorScheme.primary
     Box(Modifier.size(64.dp).background(color.copy(alpha = 0.08f), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(34.dp)) {
-            val stroke = 2.dp.toPx()
-            drawRoundRect(color, Offset(size.width * .12f, size.height * .18f), Size(size.width * .76f, size.height * .68f), CornerRadius(4.dp.toPx()), style = Stroke(stroke))
-            drawLine(color, Offset(size.width * .5f, size.height * .32f), Offset(size.width * .5f, size.height * .68f), stroke)
-            drawLine(color, Offset(size.width * .34f, size.height * .50f), Offset(size.width * .5f, size.height * .68f), stroke)
-            drawLine(color, Offset(size.width * .66f, size.height * .50f), Offset(size.width * .5f, size.height * .68f), stroke)
-        }
+        Icon(MiuixIcons.Glass.Download, contentDescription = null, tint = color, modifier = Modifier.size(34.dp))
     }
 }
 
@@ -106,8 +96,10 @@ fun RunEmpty(title: String, message: String, action: String? = null, onAction: (
     RunCard {
         Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text(message, fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            PreferenceIcon(MiuixIcons.Glass.OutdoorSports)
+            Text(title, style = MiuixTheme.textStyles.title3)
+            Text(message, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (action != null && onAction != null) RunAction(action, onAction, primary = true)
         }
     }

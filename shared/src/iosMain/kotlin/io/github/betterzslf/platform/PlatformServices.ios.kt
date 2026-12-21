@@ -13,6 +13,9 @@ import platform.UIKit.UIDevice
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
+@OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+internal actual val isDeveloperBuild: Boolean get() = kotlin.native.Platform.isDebugBinary
+
 actual fun createPlatformServices(): PlatformServices = IosPlatformServices
 
 private object IosPlatformServices : PlatformServices {

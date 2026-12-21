@@ -17,7 +17,12 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.glass.*
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun samplingChoices(current: Int): List<Int> = (listOf(10, 15, 30, 60) + current).distinct().sorted()
 
@@ -36,21 +41,42 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
             storageError?.let { error -> item { InfoBanner(error, title = AppText.App.LOCAL_DATA_NOTICE, tone = UiTone.Warning) } }
             item { SectionTitle(AppText.Settings.APPEARANCE_TITLE) }
             item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
-                WindowDropdownPreference(title = AppText.Settings.DARK_MODE_TITLE, items = themeNames,
-                    selectedIndex = modes.indexOf(settings.theme).coerceAtLeast(0),
-                    onSelectedIndexChange = { index -> modes.getOrNull(index)?.let { mode -> graph.settings.update { it.copy(theme = mode) } } })
+                val selected = modes.indexOf(settings.theme).coerceAtLeast(0)
+                val selectMode: (Int) -> Unit = { index ->
+                    modes.getOrNull(index)?.let { mode -> graph.settings.update { it.copy(theme = mode) } }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f) {
+                        GlassDropdownPreference(title = AppText.Settings.DARK_MODE_TITLE, items = themeNames,
+                            selectedIndex = selected, onSelectedIndexChange = selectMode, backdrop = LocalPageBackdrop.current)
+                    } else {
+                        Column(Modifier.fillMaxWidth().padding(AppUiTokens.CardPadding),
+                            verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
+                            Row(verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(MiuixIcons.Glass.Theme, contentDescription = null, modifier = Modifier.size(22.dp),
+                                    tint = MiuixTheme.colorScheme.primary)
+                                Text(AppText.Settings.DARK_MODE_TITLE, style = MiuixTheme.textStyles.body1)
+                            }
+                            TabRowWithContour(tabs = themeNames, selectedTabIndex = selected,
+                                onTabSelected = selectMode, height = 58.dp, cornerRadius = 12.dp,
+                                maxWidth = 144.dp, modifier = Modifier.fillMaxWidth(),
+                                colors = TabRowDefaults.tabRowColors(selectedContentColor = MiuixTheme.colorScheme.primary))
+                        }
+                    }
+                }
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 SwitchPreference(title = AppText.Settings.DYNAMIC_COLOR_TITLE, summary = AppText.Settings.SYSTEM_WALLPAPER_COLOR_HINT,
                     checked = settings.dynamicColor, onCheckedChange = { checked -> graph.settings.update { it.copy(dynamicColor = checked) } })
             } }
             item { SectionTitle(AppText.Navigation.CAMPUS_RUN) }
             item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
-                WindowDropdownPreference(title = AppText.Settings.LOCATION_SAMPLING_INTERVAL_TITLE,
+                GlassDropdownPreference(backdrop = LocalPageBackdrop.current, title = AppText.Settings.LOCATION_SAMPLING_INTERVAL_TITLE,
                     items = sampling.map { AppText.Settings.samplingInterval(it) },
                     selectedIndex = sampling.indexOf(settings.samplingSeconds).coerceAtLeast(0),
                     onSelectedIndexChange = { index -> sampling.getOrNull(index)?.let { seconds -> graph.settings.update { it.copy(samplingSeconds = seconds) } } })
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                WindowDropdownPreference(title = AppText.Settings.METRIC_UNITS_TITLE,
+                GlassDropdownPreference(backdrop = LocalPageBackdrop.current, title = AppText.Settings.METRIC_UNITS_TITLE,
                     items = listOf(AppText.Settings.KILOMETERS_UNIT, AppText.Settings.MILES_UNIT),
                     selectedIndex = if (settings.metricUnits) 0 else 1,
                     onSelectedIndexChange = { index -> if (index in 0..1) graph.settings.update { it.copy(metricUnits = index == 0) } })
@@ -60,27 +86,31 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
             item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
                 if (remembersLogin || graph.storageNotice == AppText.Auth.FORGET_CAMPUS_LOGIN_FAILED) {
                     ArrowPreference(AppText.Auth.FORGET_CAMPUS_LOGIN, summary = AppText.Auth.FORGET_CAMPUS_LOGIN_HINT,
-                        onClick = graph::forgetCampusLogin)
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        startAction = { PreferenceIcon(MiuixIcons.Glass.LockOutline) }, onClick = graph::forgetCampusLogin)
                 } else if (session != null) {
                     ArrowPreference(AppText.Auth.ENABLE_CAMPUS_AUTO_LOGIN, summary = AppText.Auth.ENABLE_CAMPUS_AUTO_LOGIN_HINT,
+                        startAction = { PreferenceIcon(MiuixIcons.Glass.LockOutline) },
                         onClick = { open(Route.Page("campuslogin", title = AppText.Auth.ENTRY_CAMPUS_TITLE)) })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
                 }
                 ArrowPreference(title = if (graph.clearingLocalData) AppText.Settings.CLEARING_LOCAL_DATA else AppText.Settings.CLEAR_LOCAL_DATA,
                     summary = AppText.Settings.CLEAR_DATA_STOPS_ACTIVITY_AND_LOGS_OUT_HINT,
+                    startAction = { PreferenceIcon(MiuixIcons.Glass.Delete,
+                        if (appDarkSurface()) AppUiTokens.NegativeDark else AppUiTokens.Negative) },
                     enabled = !graph.clearingLocalData, onClick = { if (!graph.clearingLocalData) clear = true })
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                ArrowPreference(AppText.Updates.CHECK_FOR_UPDATES, onClick = { open(Route.Page("updates", title = AppText.Updates.VERSION_UPDATE_TITLE)) })
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            } }
+            item { AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(AppText.Updates.CHECK_FOR_UPDATES, startAction = { PreferenceIcon(MiuixIcons.Glass.Download) },
+                    onClick = { open(Route.Page("updates", title = AppText.Updates.VERSION_UPDATE_TITLE)) })
                 ArrowPreference(AppText.Settings.ABOUT_AND_VERSION_TITLE, summary = graph.platform.versionName,
+                    startAction = { PreferenceIcon(MiuixIcons.Glass.Info) },
                     onClick = { open(Route.Page("about", title = AppText.App.ABOUT_APP_TITLE)) })
             } }
-            // The developer option is only reachable after five taps on the version string in About.
-            if (settings.debugMode) item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(AppText.DevTools.TITLE, summary = AppText.DevTools.ENTRY_SUMMARY,
-                    onClick = { open(Route.Page("devtools", title = AppText.DevTools.TITLE)) })
-            } }
+            if (io.github.betterzslf.platform.isDeveloperBuild && settings.debugMode) item {
+                AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+                    ArrowPreference(AppText.DevTools.TITLE, summary = AppText.DevTools.ENTRY_SUMMARY,
+                        onClick = { open(Route.Page("devtools", title = AppText.DevTools.TITLE)) })
+                }
+            }
         }
         ConfirmDialog(clear, AppText.Settings.CLEAR_LOCAL_DATA_CONFIRM_TITLE, AppText.Settings.CLEAR_LOCAL_DATA_CONFIRM_DESCRIPTION, { clear = false }) {
             if (!graph.clearingLocalData) graph.clearLocalData()

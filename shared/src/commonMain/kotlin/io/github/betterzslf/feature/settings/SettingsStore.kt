@@ -25,7 +25,7 @@ data class AppSettings(
     val hiddenWeekdays: List<Int> = emptyList(),
 )
 
-class SettingsStore(private val store: KeyValueStore) {
+class SettingsStore(private val store: KeyValueStore, private val allowDeveloperOptions: Boolean = false) {
     private val json = Json { ignoreUnknownKeys = true }
     private val mutableError = MutableStateFlow<String?>(null)
     val error = mutableError.asStateFlow()
@@ -35,6 +35,7 @@ class SettingsStore(private val store: KeyValueStore) {
      * never yield a duplicated/out-of-range weekday or an impossible sampling interval.
      */
     private fun normalise(value: AppSettings): AppSettings = value.copy(
+        debugMode = allowDeveloperOptions && value.debugMode,
         samplingSeconds = value.samplingSeconds.coerceIn(10, 60),
         hiddenWeekdays = value.hiddenWeekdays.filter { day -> day in 1..7 }.distinct().sorted(),
     )

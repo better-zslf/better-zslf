@@ -80,7 +80,7 @@ import top.yukonga.miuix.kmp.material.GlassStyles
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.icon.glass.HomeOutline
 import top.yukonga.miuix.kmp.icon.glass.Weeks
-import top.yukonga.miuix.kmp.icon.glass.Carrier
+import top.yukonga.miuix.kmp.icon.glass.Hotspot
 import top.yukonga.miuix.kmp.icon.glass.GridView
 import top.yukonga.miuix.kmp.icon.glass.Contacts
 
@@ -106,7 +106,7 @@ class AppGraph internal constructor(
     ) : this(platform, productComposition, scheduleNativeFactory, { Clock.System.now().toEpochMilliseconds() })
 
     val sessions = SessionStore(platform.storage)
-    val settings = SettingsStore(platform.storage)
+    val settings = SettingsStore(platform.storage, allowDeveloperOptions = io.github.betterzslf.platform.isDeveloperBuild)
     private val http = platform.httpClient()
     val api = ApiClient(http, sessions, nowMillis = campusNowMillis)
     val repositories = AppRepositories(api, sessions)
@@ -605,14 +605,15 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
         AppText.Navigation.SERVICES, AppText.Navigation.PROFILE)
     // MiuixIcons.Glass: the OS4 icon set ships with miuix-glass-icons. The regular set's
     // stroke weight is tuned for opaque cards; on a glass bar it reads heavy next to the material.
-    val icons = listOf(MiuixIcons.Glass.HomeOutline, MiuixIcons.Glass.Weeks, MiuixIcons.Glass.Carrier,
+    val icons = listOf(MiuixIcons.Glass.HomeOutline, MiuixIcons.Glass.Weeks, MiuixIcons.Glass.Hotspot,
         MiuixIcons.Glass.GridView, MiuixIcons.Glass.Contacts)
     val onTabRoot = stack.lastOrNull() is Route.TabRoot
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val useRail = NavigationLayoutPolicy.useRail(maxWidth.value)
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val showBottomNavigation = NavigationLayoutPolicy.showBottomBar(onTabRoot, useRail, imeVisible)
-        val barBackdrop = if (showBottomNavigation && isRuntimeShaderSupported()) rememberLayerBackdrop() else null
+        // Both the navigation pill and root-hosted overlays sample the pane, not each other.
+        val barBackdrop = if (isRuntimeShaderSupported()) rememberLayerBackdrop() else null
         val glassItems = remember(icons, titles) {
             icons.indices.map { index -> GlassNavigationItem(icon = icons[index], label = titles[index]) }
         }
@@ -640,6 +641,8 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                             material = appBarGlassMaterial(),
                             stroke = appGlassStroke(),
                             shadow = AppGlassFloatShadow,
+                            selectedColor = MiuixTheme.colorScheme.primary,
+                            unselectedColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                             height = AppGlassTokens.NavigationHeight,
                             defaultWindowInsetsPadding = false,
                         )
@@ -649,16 +652,19 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
         ) { navigationPadding ->
             // The bottom bar is an overlay; only scroll tails reserve its measured clearance.
             // Keep this provider in every layout so hiding the bar never remounts the tab host.
-            CompositionLocalProvider(LocalNavigationOverlayPadding provides navigationPadding) {
+            CompositionLocalProvider(LocalNavigationOverlayPadding provides navigationPadding,
+                LocalPageBackdrop provides barBackdrop) {
                 Row(Modifier.fillMaxSize().clipToBounds()) {
+                    // Use a side-by-side rail, not the full-window floating rail which overlays the timetable.
                     if (useRail) NavigationRail(
                         modifier = Modifier.fillMaxHeight(),
                         scrollState = rememberScrollState(),
                         defaultWindowInsetsPadding = true,
                     ) {
-                        titles.forEachIndexed { index, title ->
+                        glassItems.forEachIndexed { index, item ->
                             NavigationRailItem(selected = activeTab == index,
-                                onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) }, icon = icons[index], label = title)
+                                onClick = { onSelect(NavigationLayoutPolicy.selectTab(selected, index)) },
+                                icon = item.icon, label = titles[index])
                         }
                     }
                     // Record the pane and its base color, never the sampling bar itself.

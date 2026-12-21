@@ -6,6 +6,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalDensity
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.verticalScrollBar
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.glass.Info
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -20,19 +29,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.betterzslf.core.text.AppText
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 private val NoPagePadding = PaddingValues(0.dp)
 
 /** The shell's measured floating navigation, excluding already-applied system insets. */
 val LocalNavigationOverlayPadding = compositionLocalOf { NoPagePadding }
+
+/** Root-hosted overlays sample the content pane. Null selects Miuix's opaque fallback. */
+val LocalPageBackdrop = compositionLocalOf<top.yukonga.miuix.kmp.blur.Backdrop?> { null }
 
 /** Flat press target for the week pill and day strip, with button semantics. */
 @Composable
@@ -49,7 +59,26 @@ fun Screen(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) = PageFrame(toolbar = {
-    PageToolbar(title, onBack, actions, Modifier.padding(horizontal = AppUiTokens.PagePadding))
+    // PageFrame owns safe drawing. Allow headings and actions to wrap on small/large-type displays.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val limit = maxWidth * 0.45f
+        if (onBack == null || maxWidth < 344.dp || LocalDensity.current.fontScale > 1.25f) {
+            PageToolbar(title, onBack, actions, Modifier.padding(horizontal = AppUiTokens.PagePadding))
+        } else {
+            SmallTopAppBar(
+                title = title,
+                defaultWindowInsetsPadding = false,
+                navigationIconPadding = 8.dp,
+                actionIconPadding = AppUiTokens.PagePadding,
+                titlePadding = 8.dp,
+                navigationIcon = { BackAction(onBack) },
+                actions = {
+                    Row(Modifier.widthIn(max = limit), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically, content = actions)
+                },
+            )
+        }
+    }
 }) { content(NoPagePadding) }
 
 /** A page with no fixed toolbar. Its large heading belongs inside its one scroll container. */
@@ -80,6 +109,13 @@ fun LazyListScope.pageHeading(title: String, actions: @Composable RowScope.() ->
 }
 
 @Composable
+private fun BackAction(onBack: () -> Unit) {
+    IconButton(onClick = onBack, minWidth = AppUiTokens.TouchTarget, minHeight = AppUiTokens.TouchTarget) {
+        Icon(BackChevron, contentDescription = AppText.Common.BACK, tint = MiuixTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
 private fun PageToolbar(
     title: String,
     onBack: (() -> Unit)?,
@@ -91,11 +127,7 @@ private fun PageToolbar(
         val actionsWidth = maxWidth * 0.45f
         Row(Modifier.fillMaxWidth().heightIn(min = AppUiTokens.ToolbarHeight).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                IconButton(onClick = onBack, minWidth = AppUiTokens.TouchTarget, minHeight = AppUiTokens.TouchTarget) {
-                    Icon(BackChevron, contentDescription = AppText.Common.BACK, tint = MiuixTheme.colorScheme.onSurface)
-                }
-            }
+            if (onBack != null) BackAction(onBack)
             Text(title, modifier = Modifier.weight(1f).padding(end = 8.dp).semantics { heading() },
                 style = if (onBack == null) MiuixTheme.textStyles.title1 else MiuixTheme.textStyles.title3,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -132,9 +164,15 @@ fun PageList(
     actions: @Composable RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
+    val state = rememberLazyListState()
+    val insets = pageContentPadding(padding, headingInList = title != null)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().consumeWindowInsets(padding),
-        contentPadding = pageContentPadding(padding, headingInList = title != null),
+        state = state,
+        overscrollEffect = null,
+        modifier = Modifier.fillMaxSize().consumeWindowInsets(padding)
+            .verticalScrollBar(state, trackPadding = PaddingValues(top = 8.dp, bottom = insets.calculateBottomPadding()))
+            .overScrollVertical(),
+        contentPadding = insets,
         verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),
     ) {
         if (title != null) pageHeading(title, actions)
@@ -144,28 +182,23 @@ fun PageList(
 
 @Composable
 fun SectionCard(title: String, summary: String = "", onClick: (() -> Unit)? = null) {
-    AppCard(
-        modifier = Modifier.fillMaxWidth(),
-        cornerRadius = AppUiTokens.CardRadius,
-        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        onClick = onClick,
-        sheen = onClick != null,
-        pressFeedbackType = if (onClick != null) PressFeedbackType.Sink else PressFeedbackType.None,
-        showIndication = onClick != null,
-    ) {
-        Text(title, style = MiuixTheme.textStyles.title4)
-        if (summary.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(summary, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        }
+    AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = NoPagePadding) {
+        BasicComponent(title = title, summary = summary.takeIf { it.isNotBlank() },
+            onClick = onClick, role = if (onClick != null) Role.Button else null,
+            insideMargin = PaddingValues(AppUiTokens.CardPadding),
+            endActions = if (onClick == null) null else ({
+                Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary, modifier = Modifier.size(16.dp))
+            }))
     }
 }
 
 @Composable
 fun EmptyCard(message: String = AppText.Common.NO_CONTENT) {
     AppCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(horizontal = AppUiTokens.CardPadding, vertical = 24.dp)) {
-        Text(message, style = MiuixTheme.textStyles.title4)
-        Spacer(Modifier.height(6.dp))
-        Text(AppText.Common.REFRESH_LATER_HINT, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        BasicComponent(title = message, summary = AppText.Common.REFRESH_LATER_HINT,
+            insideMargin = NoPagePadding, startAction = {
+                PreferenceIcon(MiuixIcons.Glass.Info, MiuixTheme.colorScheme.onSurfaceVariantSummary)
+            })
     }
 }

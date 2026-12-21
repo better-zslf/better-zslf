@@ -1,15 +1,18 @@
 package io.github.betterzslf.ui.auth
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import top.yukonga.miuix.kmp.utils.overScrollVertical
+import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.glass.Contacts
+import top.yukonga.miuix.kmp.icon.glass.BookOutline
+import androidx.compose.ui.semantics.Role
+import io.github.betterzslf.ui.PreferenceIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -25,15 +28,14 @@ import io.github.betterzslf.ui.BackChevron
 import io.github.betterzslf.ui.PrimaryAction
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import io.github.betterzslf.ui.appDarkSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
 import io.github.betterzslf.ui.appSquircleClip
 
 /**
- * The login entry chooser, migrated whole from the original LoginChooser. Visuals, brand mark,
- * cards, spacing and test tags are unchanged; the bound dots, the secondary dorm link, the
- * conditional enter action and the document buttons all keep their exact original behavior.
+ * Variable-height account rows keep their test tags, bound labels and secondary dorm action.
+ * The bound check is decorative; the full state is also available in the summary.
  *
  * This content owns no graph, session, repository, API client, NavKey or route: it renders the
  * safe display booleans it is given and reports the nine typed intents back.
@@ -45,10 +47,15 @@ fun AuthChooserContent(
     status: (@Composable () -> Unit)? = null,
 ) {
     val dispatch: (AuthLoginUiEvent) -> Unit = { onEvent(it) }
+    val state = rememberLazyListState()
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-            contentPadding = PaddingValues(start = 28.dp, end = 28.dp, top = 44.dp, bottom = 28.dp),
+            state = state, overscrollEffect = null,
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)
+                .wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 440.dp).fillMaxWidth()
+                .verticalScrollBar(state).overScrollVertical(),
+            contentPadding = PaddingValues(start = AppUiTokens.PagePadding, end = AppUiTokens.PagePadding,
+                top = 44.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -66,8 +73,8 @@ fun AuthChooserContent(
                 LoginEntryCard(
                     title = AppText.Auth.ENTRY_CAMPUS_TITLE,
                     subtitle = AppText.Auth.ENTRY_CAMPUS_SUBTITLE,
-                    accent = AppUiTokens.Primary,
-                    icon = MiuixIcons.Contacts,
+                    accent = MiuixTheme.colorScheme.primary,
+                    icon = MiuixIcons.Glass.Contacts,
                     testTag = "entryCampus",
                     bound = display.campusBound,
                     onClick = { dispatch(AuthLoginUiEvent.CHOOSE_CAMPUS) },
@@ -77,8 +84,8 @@ fun AuthChooserContent(
                 LoginEntryCard(
                     title = AppText.Auth.ENTRY_ACADEMIC_TITLE,
                     subtitle = AppText.Auth.ENTRY_ACADEMIC_SUBTITLE,
-                    accent = AppUiTokens.Positive,
-                    icon = MiuixIcons.Notes,
+                    accent = if (appDarkSurface()) AppUiTokens.PositiveDark else AppUiTokens.Positive,
+                    icon = MiuixIcons.Glass.BookOutline,
                     testTag = "entryAcademic",
                     bound = display.academicBound,
                     onClick = { dispatch(AuthLoginUiEvent.CHOOSE_ACADEMIC) },
@@ -97,8 +104,9 @@ fun AuthChooserContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .appSquircleClip(AppUiTokens.FieldRadius)
-                        .clickable(onClick = { dispatch(AuthLoginUiEvent.CHOOSE_DORM) })
-                        .padding(vertical = 12.dp)
+                        .clickable(role = Role.Button, onClick = { dispatch(AuthLoginUiEvent.CHOOSE_DORM) })
+                        .heightIn(min = AppUiTokens.TouchTarget).wrapContentHeight()
+                        .padding(vertical = 8.dp)
                         .testTag("entryDorm"),
                 )
             }
@@ -112,16 +120,24 @@ fun AuthChooserContent(
                 )
             }
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.Center) {
-                    TextButton(AppText.App.USER_AGREEMENT_DISPLAY_LABEL, onClick = { dispatch(AuthLoginUiEvent.USER_AGREEMENT) })
-                    TextButton(AppText.App.PRIVACY_POLICY_DISPLAY_LABEL, onClick = { dispatch(AuthLoginUiEvent.PRIVACY_POLICY) })
+                val colors = ButtonDefaults.textButtonColors(color = Color.Transparent,
+                    textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(AppText.App.USER_AGREEMENT_DISPLAY_LABEL, colors = colors,
+                        minHeight = AppUiTokens.TouchTarget, textStyle = MiuixTheme.textStyles.footnote1,
+                        onClick = { dispatch(AuthLoginUiEvent.USER_AGREEMENT) })
+                    TextButton(AppText.App.PRIVACY_POLICY_DISPLAY_LABEL, colors = colors,
+                        minHeight = AppUiTokens.TouchTarget, textStyle = MiuixTheme.textStyles.footnote1,
+                        onClick = { dispatch(AuthLoginUiEvent.PRIVACY_POLICY) })
                 }
             }
         }
     }
 }
 
-/** The entry card row: accent icon square, title/subtitle, and the bound dot or chevron. */
+/** The entry card row: accent icon square, title/subtitle, and the bound check or chevron. */
 @Composable
 private fun LoginEntryCard(
     title: String,
@@ -133,32 +149,19 @@ private fun LoginEntryCard(
     onClick: () -> Unit,
 ) {
     AppCard(
-        modifier = Modifier.fillMaxWidth().height(72.dp).testTag(testTag),
-        cornerRadius = AppUiTokens.CardRadius,
-        insideMargin = PaddingValues(AppUiTokens.CardPadding),
-        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp),
     ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(40.dp).appSquircleClip(12.dp).background(accent), contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    if (bound) subtitle + AppText.Auth.ENTRY_BOUND_SUFFIX else subtitle,
-                    fontSize = 13.sp,
-                    color = if (bound) AppUiTokens.Positive else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (bound) {
-                // A filled dot replaces the chevron so the bound state reads at a glance, not only
-                // through the subtitle text.
-                Box(Modifier.size(10.dp).clip(CircleShape).background(AppUiTokens.Positive))
-            } else {
-                Icon(BackChevron, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(20.dp).rotate(180f))
-            }
-        }
+        BasicComponent(
+            modifier = Modifier.heightIn(min = 80.dp).testTag(testTag),
+            title = title, summary = if (bound) subtitle + AppText.Auth.ENTRY_BOUND_SUFFIX else subtitle,
+            role = Role.Button, onClick = onClick, insideMargin = PaddingValues(AppUiTokens.CardPadding),
+            startAction = { PreferenceIcon(icon, accent) },
+            endActions = {
+                if (bound) Icon(MiuixIcons.Glass.Ok, contentDescription = null,
+                    tint = if (appDarkSurface()) AppUiTokens.PositiveDark else AppUiTokens.Positive, modifier = Modifier.size(22.dp))
+                else Icon(BackChevron, contentDescription = null, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(18.dp).rotate(180f))
+            },
+        )
     }
 }

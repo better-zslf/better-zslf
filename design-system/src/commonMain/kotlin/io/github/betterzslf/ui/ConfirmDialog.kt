@@ -7,16 +7,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.betterzslf.core.text.AppText
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 
 @Composable
 fun ConfirmDialog(show: Boolean, title: String, summary: String, dismiss: () -> Unit, confirm: () -> Unit) {
-    OverlayDialog(show = show, title = title, summary = summary, onDismissRequest = dismiss) {
+    GlassDialog(show = show, title = title, summary = summary, onDismissRequest = dismiss,
+        backdrop = LocalPageBackdrop.current, renderInRootScaffold = true) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = dismiss, modifier = Modifier.weight(1f), minHeight = 48.dp, cornerRadius = AppUiTokens.ButtonRadius) { Text(AppText.Common.CANCEL) }
-            Button(onClick = confirm, modifier = Modifier.weight(1f), minHeight = 48.dp, cornerRadius = AppUiTokens.ButtonRadius,
+            GlassDialogButton(onClick = dismiss, modifier = Modifier.weight(1f)) { Text(AppText.Common.CANCEL) }
+            GlassDialogButton(onClick = confirm, modifier = Modifier.weight(1f), role = GlassDialogButtonRole.Primary,
                 colors = primaryActionColors()) { Text(AppText.Common.CONFIRM) }
         }
     }

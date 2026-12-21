@@ -4,7 +4,7 @@ import io.github.betterzslf.core.text.AppText
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -43,7 +43,11 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonColors
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButtonColors
-import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.icon.glass.Security
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -172,16 +176,22 @@ fun InfoBanner(
             liveRegion = LiveRegionMode.Polite
         }
     } else modifier
-    Column(
-        bannerModifier.fillMaxWidth()
-            .appSquircleClip(AppUiTokens.FieldRadius)
-            .background(accent.copy(alpha = 0.10f))
-            .animateContentSize()
-            .padding(AppUiTokens.CardPadding),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (displayedTitle.isNotBlank()) Text(displayedTitle, color = accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        if (message.isNotBlank()) Text(message, fontSize = 13.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    val symbol = when (tone) {
+        UiTone.Positive -> MiuixIcons.Glass.Ok
+        UiTone.Warning, UiTone.Negative -> MiuixIcons.Glass.Security
+        else -> MiuixIcons.Glass.Info
+    }
+    Row(bannerModifier.fillMaxWidth().appSquircleClip(AppUiTokens.FieldRadius)
+        .background(accent.copy(alpha = 0.09f)).animateContentSize()
+        .padding(horizontal = AppUiTokens.CardPadding, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(symbol, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (displayedTitle.isNotBlank()) Text(displayedTitle, style = MiuixTheme.textStyles.body1,
+                color = MiuixTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+            if (message.isNotBlank()) Text(message, style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+        }
     }
 }
 
@@ -191,29 +201,34 @@ data class UiMetric(val value: String, val label: String)
 @Composable
 fun MetricStrip(metrics: List<UiMetric>, modifier: Modifier = Modifier, onClick: ((index: Int) -> Unit)? = null) {
     if (metrics.isEmpty()) return
-    AppCard(modifier = modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius,
-        insideMargin = PaddingValues(if (onClick == null) AppUiTokens.CardPadding else 0.dp),
-        sheen = onClick != null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
-            metrics.forEachIndexed { index, metric ->
-                if (onClick == null) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(metric.value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                        Text(metric.label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }
-                } else {
-                    Row(Modifier.weight(1f).appSquircleClip(AppUiTokens.FieldRadius)
-                        .clickable(role = Role.Button) { onClick(index) }
-                        .semantics(mergeDescendants = true) { contentDescription = "${metric.label}, ${metric.value}" }
-                        .padding(AppUiTokens.CardPadding).heightIn(min = AppUiTokens.ButtonHeight),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
-                        Column(Modifier.weight(1f).clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(metric.value, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                            Text(metric.label, fontSize = 12.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    AppCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val columns = (maxWidth / (148.dp * scale)).toInt().coerceIn(1, metrics.size)
+            Column {
+                metrics.indices.chunked(columns).forEach { indices ->
+                    Row(Modifier.fillMaxWidth()) {
+                        indices.forEach { index ->
+                            val metric = metrics[index]
+                            BasicComponent(
+                                modifier = Modifier.weight(1f).semantics(mergeDescendants = true) {
+                                    contentDescription = "${metric.label}, ${metric.value}"
+                                },
+                                insideMargin = PaddingValues(AppUiTokens.CardPadding),
+                                onClick = onClick?.let { action -> { action(index) } },
+                                role = if (onClick != null) Role.Button else null,
+                                endActions = if (onClick == null) null else ({
+                                    Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null, modifier = Modifier.size(14.dp),
+                                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                }),
+                            ) {
+                                Column(Modifier.clearAndSetSemantics { }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(metric.value, style = MiuixTheme.textStyles.title2)
+                                    Text(metric.label, style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                                }
+                            }
                         }
-                        Icon(MiuixIcons.Basic.ArrowRight, contentDescription = null, modifier = Modifier.size(14.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -356,10 +371,10 @@ fun PasswordVisibilityIcon(visible: Boolean, onToggle: () -> Unit, modifier: Mod
 @Composable
 fun SectionTitle(title: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val style = MiuixTheme.textStyles.title4
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = color, style = style, modifier = Modifier.weight(1f).semantics { heading() })
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        SmallTitle(text = title, textColor = color, insideMargin = PaddingValues(start = 4.dp, top = 6.dp, bottom = 2.dp),
+            modifier = Modifier.weight(1f).semantics { heading() })
         if (actionLabel != null && onAction != null) {
             TextButton(text = actionLabel, onClick = onAction, minHeight = AppUiTokens.TouchTarget)
         }

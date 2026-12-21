@@ -4,7 +4,7 @@ package io.github.betterzslf.core.text
 object AppText {
     object Edition {
         const val FEATURE_UNAVAILABLE_TITLE: String = "当前版本未包含此功能"
-        const val REOPEN_AVAILABLE_ENTRY_HINT: String = "请返回上一页，选择其他功能。"
+        const val REOPEN_AVAILABLE_ENTRY_HINT: String = "请返回，选择当前版本提供的功能。"
         const val STANDARD_PRIVACY_HINT: String = "无广告、无统计和崩溃上报。校园服务直连学校；真实 GPS 记录只保存在本机，当前版本未启用上传。"
     }
 

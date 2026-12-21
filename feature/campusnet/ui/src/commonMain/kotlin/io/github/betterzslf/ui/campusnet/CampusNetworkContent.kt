@@ -24,10 +24,12 @@ import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.campusnet.CampusNetworkState
 import io.github.betterzslf.feature.campusnet.CampusPasswordPhase
 import io.github.betterzslf.feature.campusnet.CampusPortalPhase
+import io.github.betterzslf.ui.AppGlassTokens
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.ConfirmationCheckRow
 import io.github.betterzslf.ui.EmptyCard
 import io.github.betterzslf.ui.InfoBanner
+import io.github.betterzslf.ui.LocalPageBackdrop
 import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.ScrollingPage
 import io.github.betterzslf.ui.SectionTitle
@@ -37,7 +39,6 @@ import io.github.betterzslf.ui.pageContentPadding
 import io.github.betterzslf.ui.pageHeading
 import io.github.betterzslf.ui.primaryTextActionColors
 import top.yukonga.miuix.kmp.basic.*
-import io.github.betterzslf.ui.LocalPageBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -235,7 +236,7 @@ fun CampusNetworkContent(
                 }
             }
         }
-        GlassDialog(backdrop = LocalPageBackdrop.current,
+        GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
             show = controls.finalDialogOpen && state.phase == CampusPasswordPhase.PREVIEW,
             title = AppText.CampusNetwork.CARRIER_PASSWORD_FINAL_CONFIRM_TITLE,
             summary = AppText.CampusNetwork.passwordTarget(controls.finalMaskedAccount),

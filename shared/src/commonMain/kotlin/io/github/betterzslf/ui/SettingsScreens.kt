@@ -20,6 +20,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.glass.GlassTabRow
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -36,6 +38,7 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
     val modes = listOf("System", "Light", "Dark")
     val themeNames = listOf(AppText.Settings.FOLLOW_SYSTEM, AppText.Settings.LIGHT_THEME, AppText.Settings.DARK_THEME)
     val sampling = samplingChoices(settings.samplingSeconds)
+    val popupVisuals = GlassPopupDefaults.visuals(stroke = AppGlassTokens.SurfaceStroke)
     Screen(AppText.Settings.SETTINGS_TITLE, back) { padding ->
         PageList(padding) {
             storageError?.let { error -> item { InfoBanner(error, title = AppText.App.LOCAL_DATA_NOTICE, tone = UiTone.Warning) } }
@@ -49,7 +52,8 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
                     if (maxWidth < 320.dp || LocalDensity.current.fontScale > 1.15f) {
                         GlassDropdownPreference(title = AppText.Settings.DARK_MODE_TITLE,
                             insideMargin = AppUiTokens.PreferencePadding, items = themeNames,
-                            selectedIndex = selected, onSelectedIndexChange = selectMode, backdrop = LocalPageBackdrop.current)
+                            selectedIndex = selected, onSelectedIndexChange = selectMode, backdrop = LocalPageBackdrop.current,
+                            visuals = popupVisuals)
                     } else {
                         Column(Modifier.fillMaxWidth().padding(AppUiTokens.CardPadding),
                             verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
@@ -59,10 +63,10 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
                                     tint = MiuixTheme.colorScheme.primary)
                                 Text(AppText.Settings.DARK_MODE_TITLE, style = MiuixTheme.textStyles.body1)
                             }
-                            top.yukonga.miuix.kmp.glass.GlassTabRow(
+                            GlassTabRow(
                                 tabs = themeNames, selectedIndex = selected, onSelect = selectMode,
                                 backdrop = LocalGlassBackdrop.current, height = 52.dp,
-                                modifier = Modifier.fillMaxWidth(), shadow = null,
+                                modifier = Modifier.fillMaxWidth(), stroke = AppGlassTokens.SurfaceStroke, shadow = null,
                             )
                         }
                     }
@@ -74,13 +78,13 @@ fun SettingsScreen(graph: AppGraph, open: (Route) -> Unit, back: () -> Unit) {
             } }
             item { SectionTitle(AppText.Navigation.CAMPUS_RUN) }
             item { AppCard(modifier = Modifier.fillMaxWidth(), cornerRadius = AppUiTokens.CardRadius, insideMargin = PaddingValues(0.dp)) {
-                GlassDropdownPreference(backdrop = LocalPageBackdrop.current,
+                GlassDropdownPreference(backdrop = LocalPageBackdrop.current, visuals = popupVisuals,
                     insideMargin = AppUiTokens.PreferencePadding, title = AppText.Settings.LOCATION_SAMPLING_INTERVAL_TITLE,
                     items = sampling.map { AppText.Settings.samplingInterval(it) },
                     selectedIndex = sampling.indexOf(settings.samplingSeconds).coerceAtLeast(0),
                     onSelectedIndexChange = { index -> sampling.getOrNull(index)?.let { seconds -> graph.settings.update { it.copy(samplingSeconds = seconds) } } })
                 HorizontalDivider(modifier = Modifier.padding(horizontal = AppUiTokens.CardPadding))
-                GlassDropdownPreference(backdrop = LocalPageBackdrop.current,
+                GlassDropdownPreference(backdrop = LocalPageBackdrop.current, visuals = popupVisuals,
                     insideMargin = AppUiTokens.PreferencePadding, title = AppText.Settings.METRIC_UNITS_TITLE,
                     items = listOf(AppText.Settings.KILOMETERS_UNIT, AppText.Settings.MILES_UNIT),
                     selectedIndex = if (settings.metricUnits) 0 else 1,

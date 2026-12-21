@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 @Composable
 fun ConfirmDialog(show: Boolean, title: String, summary: String, dismiss: () -> Unit, confirm: () -> Unit) {
     GlassDialog(show = show, title = title, summary = summary, onDismissRequest = dismiss,
-        backdrop = LocalPageBackdrop.current, renderInRootScaffold = true) {
+        backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke, renderInRootScaffold = true) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassDialogButton(onClick = dismiss, modifier = Modifier.weight(1f)) { Text(AppText.Common.CANCEL) }
             GlassDialogButton(onClick = confirm, modifier = Modifier.weight(1f), role = GlassDialogButtonRole.Primary,

@@ -26,6 +26,7 @@ import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.glass.GlassTabRow
+import io.github.betterzslf.ui.AppGlassTokens
 import io.github.betterzslf.ui.LocalGlassBackdrop
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -100,7 +101,7 @@ fun DebugSettingsScreen(
                     tabs = listOf(AppText.DevTools.FILTER_ALL, AppText.DevTools.FILTER_ISSUES, AppText.DevTools.FILTER_ERRORS),
                     selectedIndex = levelFilter,
                     onSelect = { levelFilter = it.coerceIn(0, 2) },
-                    backdrop = LocalGlassBackdrop.current,
+                    backdrop = LocalGlassBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
                     height = AppUiTokens.TouchTarget,
                 )
             }

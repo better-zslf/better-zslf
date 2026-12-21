@@ -618,18 +618,20 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
             icons.indices.map { index -> GlassNavigationItem(icon = icons[index], label = titles[index]) }
         }
         val surface = MiuixTheme.colorScheme.surface
-        // Put the bar and the sampled page in the same system-safe viewport. The Scaffold
-        // measurement then describes only the floating pill and its margins, not system insets.
+        // Keep the root and its captured page full-height. Applying the bottom system inset to the
+        // Scaffold itself would shorten the gradient and leave a flat surface strip behind the
+        // gesture handle. The inset belongs to the floating bar's outer box instead.
         val bottomSafeArea = if (showBottomNavigation) {
             WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom)
         } else WindowInsets(0, 0, 0, 0)
         Scaffold(
-            modifier = Modifier.background(surface).windowInsetsPadding(bottomSafeArea),
+            modifier = Modifier.background(surface),
             containerColor = surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showBottomNavigation) {
                     Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                        .windowInsetsPadding(bottomSafeArea)
                         .padding(horizontal = AppUiTokens.PagePadding, vertical = BottomNavigationGap)) {
                         GlassNavigationBar(
                             items = glassItems,
@@ -639,7 +641,7 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                             modifier = Modifier.fillMaxWidth(),
                             style = GlassStyles.CommonSmallRegular,
                             material = appBarGlassMaterial(),
-                            stroke = appGlassStroke(),
+                            stroke = AppGlassTokens.SurfaceStroke,
                             shadow = AppGlassFloatShadow,
                             selectedColor = MiuixTheme.colorScheme.primary,
                             unselectedColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f),
@@ -651,6 +653,8 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
             },
         ) { navigationPadding ->
             // The bottom bar is an overlay; only scroll tails reserve its measured clearance.
+            // navigationPadding includes the bar's outer system-safe box, so content consumes the
+            // bottom system inset once and lists still receive the complete measured tail gap.
             // Keep this provider in every layout so hiding the bar never remounts the tab host.
             CompositionLocalProvider(LocalNavigationOverlayPadding provides navigationPadding,
                 LocalPageBackdrop provides barBackdrop) {
@@ -675,7 +679,13 @@ private fun MainShell(graph: AppGraph, selected: Int, onSelect: (Int) -> Unit, s
                     val capture = if (barBackdrop == null) Modifier else Modifier.layerBackdrop(barBackdrop).background(surface)
                     val railConsumedInsets = if (useRail) WindowInsets.displayCutout.union(WindowInsets.navigationBars).only(WindowInsetsSides.Start)
                         else WindowInsets(0, 0, 0, 0)
-                    Box(Modifier.weight(1f).fillMaxHeight().consumeWindowInsets(railConsumedInsets).clipToBounds().then(capture)) {
+                    Box(Modifier.weight(1f).fillMaxHeight()
+                        // PageFrame/PageBody apply safeDrawing to their foreground content. Consume
+                        // the same bottom inset here so the full-height glass backdrop remains
+                        // visible while the list tail uses navigationPadding for overlay clearance.
+                        .consumeWindowInsets(railConsumedInsets)
+                        .consumeWindowInsets(bottomSafeArea)
+                        .clipToBounds().then(capture)) {
                         val tabTop = stack.lastOrNull()
                         NavDisplay(backStack = stack, modifier = Modifier.fillMaxSize().clipToBounds(),
                             onBack = { if (stack.size > 1 && stack.lastOrNull() == tabTop && tabTop !is Route.TabRoot) stack.removeLastOrNull() }, transition = NavTransitions.MiuixDefault,

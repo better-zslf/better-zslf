@@ -10,8 +10,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.betterzslf.feature.update.*
 import io.github.betterzslf.platform.AppUpdatePhase
+import io.github.betterzslf.ui.AppGlassTokens
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.InfoBanner
+import io.github.betterzslf.ui.LocalPageBackdrop
 import io.github.betterzslf.ui.PageList
 import io.github.betterzslf.ui.primaryTextActionColors
 import io.github.betterzslf.ui.primaryActionColors
@@ -19,9 +21,8 @@ import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import io.github.betterzslf.ui.LocalPageBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
 
 /** Pure content: immutable display state and zero-payload intents only. No effects or owners. */
@@ -164,7 +165,8 @@ fun AppUpdateContent(state: AppUpdateUiState, onEvent: (AppUpdateEvent) -> Unit)
 /** Local rendering only; confirmation still dispatches a zero-payload intent to the controller. */
 @Composable
 private fun ConfirmDialog(show: Boolean, title: String, summary: String, dismiss: () -> Unit, confirm: () -> Unit) {
-    GlassDialog(backdrop = LocalPageBackdrop.current, show = show, title = title, summary = summary, onDismissRequest = dismiss) {
+    GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
+        show = show, title = title, summary = summary, onDismissRequest = dismiss) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = dismiss, modifier = Modifier.weight(1f), minHeight = 48.dp,
                 cornerRadius = AppUiTokens.ButtonRadius) { Text(AppText.Common.CANCEL) }

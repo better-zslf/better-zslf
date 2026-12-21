@@ -76,13 +76,10 @@ fun Modifier.appGlassSurface(
         shape = shape,
         style = if (dark) GlassStyles.CommonMediumRegularDark else GlassStyles.CommonMediumRegularLowLight,
         material = appBarGlassMaterial(dark),
-        stroke = appGlassStroke(dark),
+        stroke = AppGlassTokens.SurfaceStroke,
         shadow = if (elevated) AppGlassPanelShadow else null,
-        // Miuix's edge-refraction shader currently uses a SkSL array initializer that
-        // Skia rejects on the desktop preview backend. Keep the actual Miuix glass
-        // pipeline (backdrop blur, material layers, bloom stroke and shadow) while
-        // disabling only that optional refraction pass; Android still gets the same
-        // liquid-glass surface without making the preview crash.
+        // Desktop Skia rejects the array initializer in Miuix's optional refraction shader.
+        // Backdrop blur and the three material layers work without this pass.
         shading = false,
         fallback = Modifier.appSquircleClip(radius).background(fallbackColor),
     )
@@ -102,6 +99,6 @@ fun AppScrollableTabs(
         tabs = tabs, selectedIndex = selectedIndex, onSelect = onSelect,
         backdrop = LocalGlassBackdrop.current, modifier = modifier.fillMaxWidth(),
         height = maxOf(52.dp, 34.dp * scale + 16.dp), minTabWidth = minTabWidth,
-        material = appBarGlassMaterial(), shadow = null,
+        material = appBarGlassMaterial(), stroke = AppGlassTokens.SurfaceStroke, shadow = null,
     )
 }

@@ -143,6 +143,18 @@ class DesignSystemTest {
         }
     }
 
+    @Test fun measuredBarIncludesItsOwnSystemClearanceExactlyOnce() {
+        val pillWithMargins = AppGlassTokens.NavigationHeight + 24.dp
+        for (systemBottom in listOf(0.dp, 24.dp, 48.dp)) {
+            val measured = pillWithMargins + systemBottom
+            val page = PaddingValues(bottom = systemBottom)
+            val tail = pageContentPadding(page, LayoutDirection.Ltr, navigationOverlayInset = measured)
+            assertEquals(measured + AppUiTokens.SectionGap, tail.calculateBottomPadding())
+            val detail = pageContentPadding(page, LayoutDirection.Ltr, navigationOverlayInset = 0.dp)
+            assertEquals(systemBottom + AppUiTokens.SectionGap, detail.calculateBottomPadding())
+        }
+    }
+
     @Test fun backGlyphRetainsMirroredStandardDimensions() {
         assertTrue(BackChevron.autoMirror)
         assertEquals(24.dp, BackChevron.defaultWidth)

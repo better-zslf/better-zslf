@@ -26,7 +26,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.material.EdgeStroke
-import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.material.GlassMaterial
 import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
@@ -39,20 +38,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 
-/**
- * OS4 (HyperOS 4) glass material tokens.
- *
- * Design decision: the Ardot `24:1 材质与光影规范` was written against the OS3 bloom stroke
- * (`Highlight` / `BloomStroke`, alpha 0.10/0.16, lights at (0.5, 0.35, -0.5)). MIUIX 0.9.5-beta01
- * **removed that entire stack** in favour of OS4 glass, so those numbers are no longer reachable
- * and no longer meaningful — OS4 adds refraction, three colour layers and dispersion shadows that
- * the OS3 spec has no field for.
- *
- * Rather than re-deriving them, every value here comes from MIUIX's own presets. That is the
- * decision taken with the maintainer: OS4 stock look, official defaults, design canvas demoted
- * from "value source" to "structure reference". Only genuinely project-specific material (card
- * depth on a non-glass surface) is still authored below.
- */
+/** Miuix OS4 glass with a short blur and no additive outline on the page gradients. */
 object AppGlassTokens {
     /**
      * Height of the glass navigation bar.
@@ -96,6 +82,13 @@ object AppGlassTokens {
     const val CardShadowAlphaLight = 0.06f
     const val CardShadowAlphaDark = 0.35f
 
+    /**
+     * Glass surfaces intentionally have no additive rim. Miuix's default EdgeStroke contains
+     * directional white lights that become a visible 1–2px outline on this pastel backdrop.
+     * Keeping the policy nullable makes accidental reintroduction in shared callers testable.
+     */
+    val SurfaceStroke: EdgeStroke? = null
+
     /** Top-reflectance band on tappable cards; the glass components do this themselves. */
     val SheenHeight = 24.dp
     const val SheenAlpha = 0.06f
@@ -106,30 +99,13 @@ object AppGlassTokens {
 @ReadOnlyComposable
 fun appDarkSurface(): Boolean = MiuixTheme.colorScheme.surface.luminance() < 0.5f
 
-/**
- * The glass body for floating bars: `GlassMaterials.puredThinGlass` — a 20dp blur with three
- * colour layers (`PlusDarker` / `SoftLight` / `HardLight`) — with the blur radius pulled down to
- * [AppGlassTokens.BarBlurRadius]. The three blended layers, not one flat tint, are what give OS4
- * glass its body; the radius is what decides whether the backdrop stays legible underneath.
- *
- * `dynamicGlassMaterial` is deliberately NOT used: it only diverges from the preset when
- * `MiuixTheme.isDynamicColor` is on, and this project ships a fixed brand palette (Monet is opt-in
- * and stays on Miuix's own tokens). Calling it anyway would be dead branching.
- */
+/** Preserve all three blended layers; shorten only the blur so the backdrop stays visible. */
+internal fun glassBody(isDark: Boolean): GlassMaterial =
+    GlassMaterials.puredThinGlass(isDark).copy(blurRadius = AppGlassTokens.BarBlurRadius)
+
 @Composable
 fun appBarGlassMaterial(isDark: Boolean = appDarkSurface()): GlassMaterial =
-    remember(isDark) {
-        GlassMaterials.puredThinGlass(isDark).copy(blurRadius = AppGlassTokens.BarBlurRadius)
-    }
-
-/**
- * The lit rim for a glass silhouette. `GlassEdgeStrokes.forTheme` picks `MiddleLight` /
- * `MiddleDark` — the same preset every `miuix-glass` component reaches for by default, so our
- * surfaces and the library's read as one material.
- */
-@Composable
-fun appGlassStroke(isDark: Boolean = appDarkSurface()): EdgeStroke =
-    GlassEdgeStrokes.forTheme(isDark = isDark)
+    remember(isDark) { glassBody(isDark) }
 
 /** Standard floating-control shadow (`GlassShadows.Float`), used under the nav bar. */
 val AppGlassFloatShadow get() = GlassShadows.Float

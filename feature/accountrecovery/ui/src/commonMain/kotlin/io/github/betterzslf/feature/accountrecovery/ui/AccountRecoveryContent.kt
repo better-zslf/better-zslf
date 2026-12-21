@@ -8,16 +8,17 @@ import androidx.compose.ui.unit.dp
 import io.github.betterzslf.core.text.AppText
 import io.github.betterzslf.feature.accountrecovery.AccountRecoveryPhase
 import io.github.betterzslf.feature.accountrecovery.AccountRecoveryState
+import io.github.betterzslf.ui.AppGlassTokens
 import io.github.betterzslf.ui.AppUiTokens
 import io.github.betterzslf.ui.ConfirmationCheckRow
 import io.github.betterzslf.ui.InfoBanner
+import io.github.betterzslf.ui.LocalPageBackdrop
 import io.github.betterzslf.ui.Screen
 import io.github.betterzslf.ui.SectionTitle
 import io.github.betterzslf.ui.UiTone
 import io.github.betterzslf.ui.primaryTextActionColors
 import io.github.betterzslf.ui.pageContentPadding
 import top.yukonga.miuix.kmp.basic.*
-import io.github.betterzslf.ui.LocalPageBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.betterzslf.ui.AppCard
@@ -123,14 +124,16 @@ fun AccountRecoveryContent(
             } }
             if (state.busy) item("busy") { LinearProgressIndicator() }
         }
-        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.backNotice && (state.sending || state.phase == AccountRecoveryPhase.RESETTING),
+        GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
+            show = controls.backNotice && (state.sending || state.phase == AccountRecoveryPhase.RESETTING),
             title = AppText.Recovery.AWAITING_SERVICE_RECEIPT,
             summary = AppText.Recovery.REQUEST_POSSIBLY_ACCEPTED_BACK_DOES_NOT_REVOKE_NOTICE,
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_BACK_NOTICE) }) {
             TextButton(AppText.Common.CONTINUE_WAITING, modifier = Modifier.fillMaxWidth(),
                 onClick = { dispatch(RecoveryUiEvent.DISMISS_BACK_NOTICE) })
         }
-        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.smsDialogOpen && controls.canSend,
+        GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
+            show = controls.smsDialogOpen && controls.canSend,
             title = AppText.Recovery.SEND_SMS_CONFIRM_TITLE,
             summary = AppText.Recovery.sendCodeConfirmation(controls.smsMaskedPhone.ifBlank { AppText.Recovery.CURRENT_PHONE_FALLBACK_LABEL }),
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_SMS_CONFIRMATION) }) {
@@ -141,7 +144,8 @@ fun AccountRecoveryContent(
                     onClick = { dispatch(RecoveryUiEvent.CONFIRM_SMS) })
             }
         }
-        GlassDialog(backdrop = LocalPageBackdrop.current, show = controls.resetDialogOpen && state.phase == AccountRecoveryPhase.PREVIEW,
+        GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
+            show = controls.resetDialogOpen && state.phase == AccountRecoveryPhase.PREVIEW,
             title = AppText.Recovery.RESET_PASSWORD_AND_LOG_OUT_CONFIRM_TITLE,
             summary = AppText.Recovery.resetConfirmation(controls.resetMaskedPhone),
             onDismissRequest = { dispatch(RecoveryUiEvent.DISMISS_RESET_CONFIRMATION) }) {

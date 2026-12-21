@@ -15,7 +15,8 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 @Composable
 fun ScheduleBindingPromptContent(visible: Boolean, onEvent: (ScheduleBindingUiEvent) -> Unit) {
     val dispatch: (ScheduleBindingUiEvent) -> Unit = { if (visible) onEvent(it) }
-    GlassDialog(backdrop = LocalPageBackdrop.current, show = visible, title = AppText.Schedule.INTRO_TITLE, summary = AppText.Schedule.INTRO_BODY,
+    GlassDialog(backdrop = LocalPageBackdrop.current, stroke = AppGlassTokens.SurfaceStroke,
+        show = visible, title = AppText.Schedule.INTRO_TITLE, summary = AppText.Schedule.INTRO_BODY,
         onDismissRequest = { dispatch(ScheduleBindingUiEvent.PROMPT_DISMISS) }) {
         Column(verticalArrangement = Arrangement.spacedBy(AppUiTokens.Gap)) {
             InfoBanner(AppText.Schedule.SECURITY_HINT, tone = UiTone.Neutral)

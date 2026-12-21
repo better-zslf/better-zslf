@@ -38,7 +38,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val NoPagePadding = PaddingValues(0.dp)
 
-/** The shell's measured floating navigation, excluding already-applied system insets. */
+/** Full height of the floating bar, margins and bottom safe area. Zero without the overlay. */
 val LocalNavigationOverlayPadding = compositionLocalOf { NoPagePadding }
 
 /** Root-hosted overlays sample the content pane. Null selects Miuix's opaque fallback. */

@@ -46,22 +46,17 @@ class RunRecordController(
         val refreshProblem: Boolean = false,
     )
 
-    private data class Request(val ticket: Long, val before: PageState) {
-        val offset: Int get() = if (before.refreshPending) 0 else before.offset
-    }
-
     private val mutable = MutableStateFlow(RunRecordListState())
     val state: StateFlow<RunRecordListState> = mutable.asStateFlow()
     private val control = Mutex()
-    private var generation = 0L
     private var page = PageState()
 
     suspend fun refresh() { begin(refresh = true)?.let { execute(it) } }
     suspend fun more() { begin(refresh = false)?.let { execute(it) } }
 
-    private suspend fun begin(refresh: Boolean): Request? = control.withLock {
+    private suspend fun begin(refresh: Boolean): PageState? = control.withLock {
         currentCoroutineContext().ensureActive()
-        // Coalesce all taps while a request is active, without queuing a second action.
+        // Hold this single-flight slot until this request finishes. No request can supersede it.
         if (mutable.value.loading) return@withLock null
         if (refresh) page = page.copy(refreshPending = true)
         if (ownerId.isBlank() || errandScheduleId.isBlank()) {
@@ -75,38 +70,37 @@ class RunRecordController(
         }
         if (!page.refreshPending && page.end) return@withLock null
         mutable.value = mutable.value.copy(loading = true, end = false)
-        Request(++generation, page)
+        page
     }
 
-    private suspend fun execute(request: Request) {
+    private suspend fun execute(before: PageState) {
+        val offset = if (before.refreshPending) 0 else before.offset
         try {
             val updated = try {
                 currentCoroutineContext().ensureActive()
-                val result = source.load(ownerId, errandScheduleId, request.offset, pageSize)
+                val result = source.load(ownerId, errandScheduleId, offset, pageSize)
                 // A source may catch cancellation itself; such a response must not replace data.
                 currentCoroutineContext().ensureActive()
                 when (result) {
-                    is RunReadOutcome.Failure -> failed(request.before, runReadFailureText(result.issue))
-                    is RunReadOutcome.Success -> consume(request.before, request.offset, result.data)
+                    is RunReadOutcome.Failure -> failed(before, runReadFailureText(result.issue))
+                    is RunReadOutcome.Success -> consume(before, offset, result.data)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Never publish exception messages, URLs, raw responses or credentials.
-                failed(request.before, AppText.Run.RUN_RECORD_LOAD_FAILED_RETRY)
+                failed(before, AppText.Run.RUN_RECORD_LOAD_FAILED_RETRY)
             }
             currentCoroutineContext().ensureActive()
             control.withLock {
                 currentCoroutineContext().ensureActive()
-                if (request.ticket == generation) {
-                    page = updated
-                    publish()
-                }
+                page = updated
+                publish()
             }
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
                 control.withLock {
-                    if (request.ticket == generation) mutable.value = mutable.value.copy(loading = false)
+                    mutable.value = mutable.value.copy(loading = false)
                 }
             }
             throw cancelled
@@ -123,21 +117,19 @@ class RunRecordController(
     private fun consume(before: PageState, offset: Int, rows: RunRows<RunRecordItem>): PageState {
         if (!rows.recognized) return failed(before, AppText.Run.UNRECOGNIZED_RECORD_RESPONSE_RETRY, rows.warnings)
         val base = if (before.refreshPending) PageState(refreshPending = false) else before
-        val keyed = rows.items.map { item -> item.identityKey to item }
-        val noProgress = rows.rawSize > 0 && keyed.none { (key, _) -> key !in base.rows }
+        val noProgress = rows.rawSize > 0 && rows.items.none { it.identityKey !in base.rows }
         val warnings = (base.warnings + rows.warnings).toMutableList()
         if (noProgress) warnings += AppText.Run.RECORD_PAGE_NO_PROGRESS
         val next = offset.toLong() + rows.rawSize.toLong()
         if (next > Int.MAX_VALUE) warnings += AppText.Run.PAGINATION_OFFSET_INTEGER_RANGE_EXCEEDED_STOPPED
-        val merged = linkedMapOf<String, RunRecordItem>()
-        merged.putAll(base.rows)
+        val merged = base.rows.toMutableMap()
         // Latest duplicate contents win, but existing positions and real trid are preserved.
-        keyed.forEach { (key, item) -> merged[key] = item }
+        rows.items.forEach { merged[it.identityKey] = it }
         return PageState(
             offset = next.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             refreshPending = false,
             end = rows.rawSize < pageSize || noProgress || next > Int.MAX_VALUE,
-            rows = merged.toMap(),
+            rows = merged,
             warnings = warnings.distinct(),
         )
     }

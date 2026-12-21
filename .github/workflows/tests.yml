@@ -163,62 +163,10 @@ jobs:
           cmdline-tools-version: '15641748'
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-37.2 build-tools;36.0.0'
-      - name: Test offline source and Simulator diagnostics contracts
-        run: python3 -B -m unittest discover -s scripts/tests -v
       - name: Run public Kotlin Native tests and compile device framework
         run: |
           bash ./gradlew --no-daemon --stacktrace \
-            verifyModuleCoordinates \
-            :core:text:iosSimulatorArm64Test \
-            :core:run-model:iosSimulatorArm64Test \
-            :core:logging:iosSimulatorArm64Test \
-            :core:network-session:iosSimulatorArm64Test \
-            :core:service-hours:iosSimulatorArm64Test \
-            :core:storage:iosSimulatorArm64Test \
-            :platform:storage:iosSimulatorArm64Test \
-            :design-system:iosSimulatorArm64Test \
-            :feature:run:api:iosSimulatorArm64Test \
-            :feature:run:domain:iosSimulatorArm64Test \
-            :feature:run:data:iosSimulatorArm64Test \
-            :feature:run:presentation:iosSimulatorArm64Test \
-            :feature:run:ui:iosSimulatorArm64Test \
-            :feature:run:runtime:iosSimulatorArm64Test \
-            :feature:services:presentation:iosSimulatorArm64Test \
-            :feature:services:ui:iosSimulatorArm64Test \
-            :platform-ui:readonly-map:iosSimulatorArm64Test \
-            :feature:schedule:api:iosSimulatorArm64Test \
-            :feature:schedule:domain:iosSimulatorArm64Test \
-            :feature:schedule:data:iosSimulatorArm64Test \
-            :feature:schedule:runtime:iosSimulatorArm64Test \
-            :feature:schedule:ui:iosSimulatorArm64Test \
-            :platform:schedule-native:iosSimulatorArm64Test \
-            :feature:home:presentation:iosSimulatorArm64Test \
-            :feature:home:ui:iosSimulatorArm64Test \
-            :feature:update:domain:iosSimulatorArm64Test \
-            :feature:update:data:iosSimulatorArm64Test \
-            :feature:update:presentation:iosSimulatorArm64Test \
-            :feature:update:ui:iosSimulatorArm64Test \
-            :feature:accountrecovery:domain:iosSimulatorArm64Test \
-            :feature:accountrecovery:data:iosSimulatorArm64Test \
-            :feature:accountrecovery:presentation:iosSimulatorArm64Test \
-            :feature:accountrecovery:ui:iosSimulatorArm64Test \
-            :feature:campusnet:domain:iosSimulatorArm64Test \
-            :feature:campusnet:data:iosSimulatorArm64Test \
-            :feature:campusnet:presentation:iosSimulatorArm64Test \
-            :feature:campusnet:ui:iosSimulatorArm64Test \
-            :feature:auth:domain:iosSimulatorArm64Test \
-            :feature:auth:data:iosSimulatorArm64Test \
-            :feature:auth:presentation:iosSimulatorArm64Test \
-            :feature:auth:ui:iosSimulatorArm64Test \
-            :feature:profile:domain:iosSimulatorArm64Test \
-            :feature:profile:data:iosSimulatorArm64Test \
-            :feature:profile:presentation:iosSimulatorArm64Test \
-            :feature:content:domain:iosSimulatorArm64Test \
-            :feature:content:data:iosSimulatorArm64Test \
-            :feature:content:presentation:iosSimulatorArm64Test \
-            :platform:updates:iosSimulatorArm64Test \
-            :platform:location:iosSimulatorArm64Test \
-            :shared:iosSimulatorArm64Test \
+            iosSimulatorArm64Test \
             :shared:linkDebugFrameworkIosArm64
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen

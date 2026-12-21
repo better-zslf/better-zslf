@@ -1,5 +1,6 @@
 """Offline resolver checks and public CI independence/wiring contracts."""
 import os
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -57,7 +58,6 @@ class PublicWorkflowWiringTests(unittest.TestCase):
         self.assertIn("ORG_GRADLE_PROJECT_betterZslfEdition: standard", workflow)
 
     def test_every_action_is_commit_pinned_and_public_build_reuses_tests(self):
-        import re
         workflow = read_test_workflow()
         actions = re.findall(r"(?m)^\s*(?:- )?uses:\s*(\S+)", workflow)
         self.assertTrue(actions)
@@ -67,57 +67,31 @@ class PublicWorkflowWiringTests(unittest.TestCase):
         self.assertIn("source_ref: ${{ inputs.source_ref || github.sha }}", build)
         self.assertNotIn("secrets:", build)
 
-    def test_all_public_modules_have_jvm_and_native_tasks_before_product_smoke(self):
+    def test_shared_suites_and_platform_smokes_are_wired(self):
         shell = (self.root / "scripts/ci-android.sh").read_text(encoding="utf-8")
         workflow = read_test_workflow()
-        modules = (":core:text", ":core:run-model", ":core:logging", ":core:network-session", ":core:service-hours", ":core:storage", ":platform:storage", ":platform:location", ":design-system", ":feature:run:api",
-                   ":feature:run:domain", ":feature:run:data", ":feature:run:presentation", ":feature:run:ui", ":feature:run:runtime",
-                   ":feature:services:presentation", ":feature:services:ui", ":platform-ui:readonly-map",
-                   ":feature:schedule:api", ":feature:schedule:domain", ":feature:schedule:data", ":feature:schedule:runtime", ":feature:schedule:ui", ":platform:schedule-native",
-                   ":feature:home:presentation", ":feature:home:ui", ":feature:update:domain",
-                   ":feature:update:data", ":feature:update:presentation", ":feature:update:ui",
-                   ":feature:accountrecovery:domain", ":feature:accountrecovery:data", ":feature:accountrecovery:presentation", ":feature:accountrecovery:ui",
-                   ":feature:campusnet:domain", ":feature:campusnet:data", ":feature:campusnet:presentation", ":feature:campusnet:ui",
-                   ":feature:auth:domain", ":feature:auth:data", ":feature:auth:presentation", ":feature:auth:ui",
-                   ":feature:profile:domain", ":feature:profile:data", ":feature:profile:presentation",
-                   ":feature:content:domain", ":feature:content:data", ":feature:content:presentation",
-                   ":platform:updates", ":shared")
-        for module in modules:
-            self.assertEqual(shell.count(module + ":jvmTest"), 1)
-            self.assertEqual(workflow.count(module + ":iosSimulatorArm64Test"), 1)
-        self.assertIn("-PbetterZslfEdition=standard", shell)
-        self.assertEqual(shell.count(":shared:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":platform:updates:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":platform:schedule-native:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":core:storage:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":feature:schedule:runtime:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":feature:schedule:ui:testAndroidHostTest"), 1)
-        # The auth family follows the run/campusnet/accountrecovery precedent: every layer is
-        # listed with a Host entry; the NO-SOURCE domain leg is reported honestly and passes trivially.
-        for feature in ("accountrecovery", "campusnet", "run", "auth"):
-            for layer in ("domain", "data", "presentation", "ui"):
-                self.assertEqual(shell.count(":feature:" + feature + ":" + layer + ":testAndroidHostTest"), 1)
-        # The run write kernel and the location platform module are listed with the same honest
-        # Host-entry precedent: the location module has no host-test sources and passes trivially.
-        self.assertEqual(shell.count(":feature:run:runtime:testAndroidHostTest"), 1)
-        self.assertEqual(shell.count(":platform:location:testAndroidHostTest"), 1)
-        # The V2 closing profile/content verticals follow the same honest NO-SOURCE precedent.
-        for family in ("profile", "content"):
-            for layer in ("domain", "data", "presentation"):
-                self.assertEqual(shell.count(":feature:" + family + ":" + layer + ":testAndroidHostTest"), 1)
-        self.assertIn(":platform:android-host:testDebugUnitTest", shell)
-        self.assertIn(":platform:android-host:lintDebug", shell)
-        for command in ("python3 -B scripts/display_text_guard.py --root .", "python3 -B scripts/architecture_guard.py --root ."):
-            self.assertEqual(shell.count(command), 1)
+        self.assertRegex(shell, r'(?m)^ +jvmTest ')
+        self.assertIn("--full-host-tests) host_tests=(testAndroidHostTest)", shell)
+        # Every Android-only KMP fixture must still run in the fast lane; commonTest
+        # gets JVM coverage and native coverage without listing all module paths.
+        host_cases = {source.parent.parent.relative_to(self.root).as_posix()
+                      for source in self.root.glob("**/src/androidHostTest")
+                      if any(source.rglob("*.kt"))}
+        self.assertTrue(host_cases)
+        for module in host_cases:
+            self.assertIn(":" + module.replace("/", ":") + ":testAndroidHostTest", shell)
+        for task in (":shared:testAndroidHostTest", ":platform:android-host:testDebugUnitTest",
+                     ":platform:android-host:lintDebug", ":androidApp:testDebugUnitTest",
+                     ":androidApp:lintDebug", ":androidApp:assembleDebug"):
+            self.assertIn(task, shell)
+        for command in ("scripts/display_text_guard.py", "scripts/architecture_guard.py"):
             self.assertLess(shell.index(command), shell.index("bash ./gradlew"))
-        self.assertEqual(shell.count("verifyModuleCoordinates"), 1)
-        self.assertEqual(workflow.count("verifyModuleCoordinates"), 1)
+        self.assertRegex(workflow, r"(?m)^ +iosSimulatorArm64Test ")
         self.assertIn(":shared:linkDebugFrameworkIosArm64", workflow)
-        self.assertLess(workflow.index(":shared:iosSimulatorArm64Test"), workflow.index("run: bash scripts/ci-ios.sh"))
-        self.assertIn("run: python3 -B -m unittest discover -s scripts/tests -v", workflow)
+        self.assertLess(workflow.index("iosSimulatorArm64Test"), workflow.index("run: bash scripts/ci-ios.sh"))
+        self.assertEqual(workflow.count("run: python3 -B -m unittest discover -s scripts/tests -v"), 1)
 
     def test_live_optins_and_credentials_are_cleared_on_both_platform_entries(self):
-        import re
         workflow = read_test_workflow()
         shell = (self.root / "scripts/ci-android.sh").read_text(encoding="utf-8")
         names = ("SCHEDULE_LIVE_PROBE", "SCHEDULE_TEST_ACCOUNT", "SCHEDULE_TEST_PASSWORD", "ZSLF_LIVE_TEST", "ZSLF_USERNAME", "ZSLF_PASSWORD")

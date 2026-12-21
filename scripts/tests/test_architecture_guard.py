@@ -334,6 +334,10 @@ class ArchitectureGuardTests(unittest.TestCase):
         with path.open("a", encoding="utf-8", newline="") as stream:
             stream.write(content)
 
+    def assert_guard_ok(self):
+        result = self.run_guard()
+        self.assertTrue(result.ok, result.to_dict())
+
     def run_guard(self):
         return guard.run_guard(self.root)
 
@@ -342,7 +346,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         return {item["code"] for item in (*result.errors, *result.violations)}
 
     def test_valid_extraction_allows_legacy_packages_without_edition_substitutes(self):
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_retired_private_source_trees_fail_even_if_not_selected(self):
         self.write("shared/src/proMain/kotlin/StillMigrating.kt", "package old.pro\nclass PrivateImplementation\n")
@@ -359,13 +363,13 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_public_migration_denylist_and_real_location_are_not_private_implementations(self):
         self.write("shared/src/commonMain/kotlin/ProductNavigation.kt", 'private val retiredPrivatePages = setOf("water", "runimport", "runmanual", "runplan", "runsupplement")\nclass NativeLocationTracker\nfun reject(kind: String): Boolean = kind in retiredPrivatePages\n')
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_migration_denylist_cannot_register_or_admit_a_private_page(self):
         path = "shared/src/commonMain/kotlin/io/github/betterzslf/navigation/ProductNavigation.kt"
         keys = 'private val retiredPrivatePages = setOf("water", "runimport", "runmanual", "runplan", "runsupplement")\n'
         self.write(path, keys + 'fun accept(kind: String): Boolean = kind !in retiredPrivatePages\n')
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.write(path, keys + 'fun accept(kind: String): Boolean = kind in retiredPrivatePages\n')
         self.assertIn("navigation_migration_contract", self.codes())
         self.write(path, keys + 'fun open() = Route.Page("water")\n')
@@ -410,7 +414,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         for module in ("feature/schedule/data", "feature/update/data"):
             path = module + "/src/commonMain/kotlin/R5Probe.kt"
             self.write(path, "import io.ktor.client.HttpClient\nprivate val client: HttpClient? = null\n")
-            self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+            self.assert_guard_ok()
             for name in ("io.github.betterzslf.data.SchoolRepository", "io.github.betterzslf.AppGraph", "androidx.compose.runtime.Composable"):
                 with self.subTest(module=module, name=name):
                     self.write(path, "import " + name + "\n")
@@ -424,7 +428,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_r5_schedule_serialization_and_home_pure_date_rules_are_allowed(self):
         self.write("feature/schedule/api/src/commonMain/kotlin/R5Probe.kt", "import kotlinx.serialization.Serializable\n@Serializable data class ReadModel(val title: String)\n")
         self.write("feature/home/presentation/src/commonMain/kotlin/R5Probe.kt", "import kotlinx.datetime.TimeZone\nval zone: TimeZone = TimeZone.UTC\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_r5_all_platform_main_are_guarded_but_test_fixtures_are_not(self):
         self.write("feature/update/data/src/commonTest/kotlin/Negative.kt", 'import io.github.betterzslf.AppGraph\n$$\"\"\"unsupported\"\"\"')
@@ -445,7 +449,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_r5_legacy_package_wildcard_exposes_only_referenced_visible_owners(self):
         path = "feature/update/ui/src/commonMain/kotlin/R5Probe.kt"
         self.write(path, "import io.github.betterzslf.feature.update.*\nfun view(controller: AppUpdateController, source: GithubReleaseSource) = Unit\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.write(path, "import io.github.betterzslf.feature.update.*\nfun view(source: GithubReleaseRepository) = Unit\n")
         self.assertIn("forbidden_import", self.codes())
 
@@ -466,7 +470,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_anonymous_shared_objects_do_not_own_parameter_punctuation(self):
         self.write("shared/src/commonMain/kotlin/Anon.kt", "package io.github.betterzslf.feature.schedule\nfun source(): AcademicSource = object : AcademicSource { override suspend fun read(): ScheduleSnapshot? = null }\n")
         self.write("feature/schedule/domain/src/commonMain/kotlin/Callback.kt", "package io.github.betterzslf.feature.schedule\nfun observe(callback: (ScheduleSnapshot) -> Unit) = Unit\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_repeated_leaf_names_require_nonconstant_convention_component_identity(self):
         path = "build-logic/src/main/groovy/betterzslf.kmp-library.gradle"
@@ -479,7 +483,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         network = "core/network-session/src/commonMain/kotlin/Probe.kt"
         logging = "core/logging/src/commonMain/kotlin/Probe.kt"
         self.write(network, "import io.ktor.client.HttpClient\nimport io.github.betterzslf.core.log.AppLog\nprivate val client: HttpClient? = null\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         for path, dependency in ((network, "io.github.betterzslf.data.SchoolRepository"), (network, "io.github.betterzslf.feature.schedule.ScheduleSnapshot"),
                                  (network, "androidx.compose.runtime.Composable"), (logging, "io.ktor.client.HttpClient"),
                                  (logging, "io.github.betterzslf.feature.run.GeoPoint"), (logging, "io.github.betterzslf.AppGraph")):
@@ -571,7 +575,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         for module in ("feature/accountrecovery/data", "feature/campusnet/data"):
             path = module + "/src/commonMain/kotlin/Probe.kt"
             self.write(path, "import io.github.betterzslf.core.net.ApiClient\nprivate fun call(api: ApiClient) = api.execute()\n")
-            self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+            self.assert_guard_ok()
             for source in ("fun call(api: ApiClient) = api.execute()", "fun result(): ApiResult<JsonElement> = error(\"fixture\")", "fun result() = JsonObject(emptyMap())", "val result = api.execute()"):
                 with self.subTest(module=module, source=source):
                     self.write(path, "import io.github.betterzslf.core.net.ApiClient\n" + source + "\n")
@@ -598,7 +602,7 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_safe_ui_masked_controls_opaque_key_and_zero_payload_event_are_allowed(self):
         self.write("feature/campusnet/ui/src/commonMain/kotlin/Probe.kt", "data class Controls(val maskedPhone: String, val finalMaskedAccount: String, val canPrepare: Boolean)\nfun Content(onSelectAccount: (String) -> Unit, passwordFields: (enabled: Boolean) -> Unit) = Unit\nenum class Event { OPEN, CONFIRM }\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_new_flow_and_platform_reverse_project_edges_fail(self):
         for module, forbidden in (("feature/accountrecovery/domain", ":feature:accountrecovery:data"), ("feature/campusnet/presentation", ":feature:campusnet:data"), ("feature/campusnet/ui", ":core:network-session"), ("platform/updates", ":shared")):
@@ -635,7 +639,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.write(path, source + "\n")
                 self.assertTrue(self.codes() & {"schedule_forbidden_capability", "forbidden_reference"})
         self.write(path, "import io.github.betterzslf.core.storage.KeyValueStore\nimport kotlinx.serialization.json.Json\ninternal fun serialize(storage: KeyValueStore) = Json { ignoreUnknownKeys = true }\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_runtime_credential_records_and_aliases_do_not_become_public(self):
         path = "feature/schedule/runtime/src/commonMain/kotlin/Probe.kt"
@@ -649,12 +653,12 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_class_literal_annotation_preserves_internal_visibility_but_public_class_still_fails(self):
         path = "feature/schedule/runtime/src/commonMain/kotlin/Probe.kt"
         self.write(path, "@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)\npackage fixture\nimport kotlinx.serialization.json.Json\ninternal data class StoredSchedule(val password: String)\ninternal class SchedulePersistence { private val json = Json { ignoreUnknownKeys = true } }\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.write(path, "@file:OptIn(kotlin.uuid.ExperimentalUuidApi::class)\npackage fixture\ndata class StoredSchedule(val password: String)\n")
         self.assertIn("untyped_public_api", self.codes())
 
     def test_typed_storage_factory_does_not_export_private_expression_type(self):
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         path = "platform/storage/src/androidMain/kotlin/io/github/betterzslf/platform/AndroidEncryptedStorage.kt"
         self.write(path, "package io.github.betterzslf.platform\nimport io.github.betterzslf.core.storage.KeyValueStore\nfun newAndroidEncryptedStore(context: Context): EncryptedStore = error(\"fixture\")\nprivate class EncryptedStore : KeyValueStore\n")
         self.assertIn("untyped_public_api", self.codes())
@@ -673,7 +677,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_native_storage_cold_start_may_use_platform_factory_not_global_or_callback(self):
         path = "platform/schedule-native/src/androidMain/kotlin/Probe.kt"
         self.write(path, "package io.github.betterzslf.schedule\nimport android.content.Context\nimport io.github.betterzslf.platform.newAndroidEncryptedStore\ninternal fun storage(context: Context) = newAndroidEncryptedStore(context)\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         for source in ("fun storage() = io.github.betterzslf.platform.createPlatformServices().storage", "fun storage() = io.github.betterzslf.platform.AndroidPlatform.context", "import io.github.betterzslf.core.net.ApiClient as Secret\ninternal fun storage(client: Secret) = Unit"):
             with self.subTest(source=source):
                 self.write(path, source + "\n")
@@ -730,7 +734,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.write(path, source + "\n")
                 self.assertTrue(self.codes() & {"run_read_api_visibility", "untyped_public_api"})
         self.write(path, "internal class Local { private fun decode(data: JsonElement): JsonObject = error(\"fixture\") }\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_run_domain_finite_schema_rejects_encoded_raw_alias_fields_and_extra_write_port(self):
         path = "feature/run/domain" + ROOT + "feature/runui/RunDataModels.kt"
@@ -746,12 +750,12 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.write(path, source + "\n")
                 self.assertTrue(self.codes() & {"sensitive_ui_api", "run_forbidden_capability", "forbidden_import"})
         self.write(path, "data class Display(val localKey: String, val title: String, val canOpen: Boolean)\nfun Content(onOpenRow: (localKey: String) -> Unit, onEvent: (RunListUiEvent) -> Unit) = Unit\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_run_write_repository_is_data_owned_and_kernel_stays_confined(self):
         path = "feature/run/data" + ROOT + "data/RunRepository.kt"
         original = (self.root / path).read_text(encoding="utf-8")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.append(path, "fun tasks() = execute()\n")
         self.assertIn("legacy_moved_source", self.codes())
         self.write(path, original)
@@ -841,7 +845,7 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_run_reverse_gradle_edges_and_production_test_only_presentation_are_distinct(self):
         self.append("feature/run/data/build.gradle.kts", 'kotlin { sourceSets { commonTest.dependencies { implementation(project(":feature:run:presentation")) } } }\n')
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         for module, dependency in (("feature/run/data", ":feature:run:presentation"), ("feature/run/domain", ":core:network-session"), ("feature/run/presentation", ":feature:run:data"), ("feature/run/ui", ":feature:run:data")):
             with self.subTest(module=module):
                 self.append(module + "/build.gradle.kts", self.build('implementation(project("' + dependency + '"))'))
@@ -850,7 +854,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_abstract_members_and_bodyless_generic_dto_do_not_swallow_next_modifiers(self):
         self.write("feature/run/domain" + ROOT + "feature/runui/RunDataModels.kt", "package io.github.betterzslf.feature.runui\ndata class RunRows<T>(val items: List<T>, val recognized: Boolean, val warnings: List<String>, val rawSize: Int = items.size,)\ndata class RunReadValue<T>(val value: T?, val recognized: Boolean, val warnings: List<String>)\n")
         self.write("feature/run/domain" + ROOT + "feature/runui/RunReadSources.kt", "package io.github.betterzslf.feature.runui\ninterface RunReadSource {\n val boundOwnerId: String\n fun isCurrentSession(): Boolean\n suspend fun tasks(ownerId: String, offset: Int = 0, limit: Int = 20, isFinish: String = \"0\"): RunReadOutcome<RunRows<RunTaskItem>>\n}\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.append("feature/run/domain" + ROOT + "feature/runui/RunReadSources.kt", "interface Extra { fun raw(): JsonObject }\n")
         self.assertIn("untyped_public_api", self.codes())
 
@@ -858,10 +862,10 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.write("shared" + ROOT + "ui/Components.kt", "package io.github.betterzslf.ui\nfun JsonElement.text(name: String): String = name\nfun JsonElement.rows(name: String): List<String> = emptyList()\n")
         path = "feature/run/ui/src/commonMain/kotlin/Probe.kt"
         self.write(path, "import io.github.betterzslf.ui.*\nfun Content(state: Display) { Text(text = state.title); state.rows.forEach { row -> Text(row.title) } }\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.write("feature/run/ui" + ROOT + "ui/run/LocalCopy.kt", "package io.github.betterzslf.ui.run\ninternal fun Notice.text(): String = \"local\"\n")
         self.write(path, "package io.github.betterzslf.ui.run\nimport io.github.betterzslf.ui.*\nfun Content(notice: Notice) = notice.text()\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         for source in ("fun Content(payload: Display) = payload.text(\"name\")", "val leaked = ::rows"):
             with self.subTest(source=source):
                 self.write(path, "import io.github.betterzslf.ui.*\n" + source + "\n")
@@ -870,7 +874,7 @@ class ArchitectureGuardTests(unittest.TestCase):
     def test_binding_runtime_keeps_both_legacy_and_owned_overloads_but_no_widened_raw_operation(self):
         path = "feature/schedule/runtime" + ROOT + "feature/schedule/runtime/ScheduleRuntime.kt"
         self.write(path, "package io.github.betterzslf.feature.schedule.runtime\nclass ScheduleRuntime {\nfun captureBindingLease(): ScheduleBindingLease? = null\nfun isBindingLeaseCurrent(lease: ScheduleBindingLease): Boolean = false\nfun beginBindingVerification(lease: ScheduleBindingLease): ScheduleVerificationAttempt? = null\nsuspend fun verifyBinding(account: String, password: String): Boolean = false\nsuspend fun verifyBinding(attempt: ScheduleVerificationAttempt, account: String, password: String): Boolean = false\nfun cancelBindingVerification(attempt: ScheduleVerificationAttempt) = Unit\nsuspend fun confirmBinding(): Boolean = false\nsuspend fun confirmBinding(attempt: ScheduleVerificationAttempt): ScheduleBindingCommit? = null\nfun consumeBindingContinuation(commit: ScheduleBindingCommit): Boolean = false\n}\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.append(path, "fun export(attempt: ScheduleVerificationAttempt): ScheduleVerificationAttempt = attempt\n")
         self.assertIn("schedule_opaque_visibility", self.codes())
         self.write(path, "package io.github.betterzslf.feature.schedule.runtime\nclass ScheduleRuntime { fun confirmBinding(attempt: ScheduleVerificationAttempt, owner: String): ScheduleBindingCommit? = null }\n")
@@ -897,7 +901,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.write(path, source + "\n")
                 self.assertTrue(self.codes() & {"sensitive_ui_api", "schedule_forbidden_capability", "forbidden_import"})
         (self.root / path).unlink()
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_binding_ui_reverse_dependencies_and_duplicate_root_primitives_fail(self):
         self.write("shared" + ROOT + "ui/schedule/Other.kt", "package io.github.betterzslf.ui.schedule\nfun SchedulePanel(content: () -> Unit) = Unit\n")
@@ -1159,7 +1163,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                    "package io.github.betterzslf.ui.auth\n"
                    "data class Controls(val submitEnabled: Boolean, val canBack: Boolean)\n"
                    "fun Content(display: CampusLoginDisplay, controls: CampusLoginControls, onEvent: (AuthLoginUiEvent) -> Unit, accountField: () -> Unit, passwordField: () -> Unit,) = Unit\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_auth_gradle_edges_and_ui_libraries_fail(self):
         for module, dependency in (("feature/auth/domain", ":feature:auth:data"),
@@ -1185,7 +1189,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         original = (self.root / path).read_text(encoding="utf-8")
         reviewed = "    ): ApiResult<JsonElement> = executeWithOptionalLoginGate(endpoint, query, body, expectedSession, loginAttempt = null)"
         self.assertIn(reviewed, original)
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         for old, new in (("loginAttempt = null)", "loginAttempt = attempt)"),
                          ("executeWithOptionalLoginGate(endpoint, query, body, expectedSession, loginAttempt = null)",
                           "executeWithOptionalLoginGate(endpoint, query, body, expectedSession, null)"),
@@ -1215,7 +1219,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.write(path, "import " + name + "\n")
                 self.assertIn("forbidden_import", self.codes())
         self.write(path, "import io.github.betterzslf.core.text.AppText\nfun value(): String = AppText.LABEL\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_services_presentation_rejects_compose_and_ui_rejects_data(self):
         self.write("feature/services/presentation/src/commonMain/kotlin/Probe.kt", "import androidx.compose.runtime.Composable\n")
@@ -1234,7 +1238,7 @@ class ArchitectureGuardTests(unittest.TestCase):
                 self.assertIn(code, self.codes())
         self.write(path, "import io.github.betterzslf.feature.run.GeoPoint\nfun read(): GeoPoint? = null\n")
         self.write("shared/src/commonMain/kotlin/InternalJson.kt", "import kotlinx.serialization.json.JsonObject\nfun decode(): JsonObject = error(\"fixture\")\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_readonly_map_rejects_editing_capabilities_and_private_imports(self):
         path = "platform-ui/readonly-map/src/commonMain/kotlin/Probe.kt"
@@ -1246,7 +1250,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertIn("forbidden_import", self.codes())
         self.write(path, "// DrawPoint/editMode negative fixture data\nval label: String = \"editMode DrawPoint\"\n")
         self.write("platform-ui/readonly-map/src/commonTest/kotlin/Probe.kt", "val editMode = true\nclass DrawPoint\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_same_package_and_qualified_references_do_not_bypass_boundary(self):
         for code in ("val value: RunUploadBatch? = null", "val value = io.github.betterzslf.data.SchoolRepository()", 'val value = "${io.github.betterzslf.data.SchoolRepository()}"'):
@@ -1262,12 +1266,12 @@ class ArchitectureGuardTests(unittest.TestCase):
 
     def test_comments_and_literals_are_not_imports_or_business_api(self):
         self.write(self.probe, '/* import io.ktor.client.HttpClient /* nested */ */\n// Any JsonObject AppGraph\nval value: String = "Any JsonObject AppGraph io.github.betterzslf.data.SchoolRepository"\n')
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_platform_main_is_checked_and_tests_resources_generated_are_not(self):
         for relative in ("src/commonTest/kotlin/Probe.kt", "src/commonMain/resources/Probe.kt", "build/generated/Probe.kt"):
             self.write("core/run-model/" + relative, 'import io.ktor.client.HttpClient\n$$"""unsupported"""')
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
         self.write("core/run-model/src/iosMain/kotlin/Probe.kt", "import io.ktor.client.HttpClient\n")
         self.assertIn("forbidden_import", self.codes())
 
@@ -1326,7 +1330,7 @@ class ArchitectureGuardTests(unittest.TestCase):
         self.assertIn("duplicate_declaration", result)
         (self.root / ("shared" + ROOT + "feature/run/RunWireCoordinates.kt")).unlink()
         self.write("shared" + ROOT + "ui/Components.kt", "package io.github.betterzslf.ui\ninternal fun AsyncContent() = Unit\n")
-        self.assertTrue(self.run_guard().ok, self.run_guard().to_dict())
+        self.assert_guard_ok()
 
     def test_public_any_and_json_types_are_rejected_in_contract_positions(self):
         declarations = (

@@ -33,6 +33,8 @@ Windows 本机可先只在该 shell 内激活工作区工具链：
 ./gradlew :shared:jvmTest :androidApp:testDebugUnitTest :androidApp:lintDebug :androidApp:assembleDebug
 ```
 
+日常验证也可以直接运行 `bash scripts/ci-android.sh`。它会跑各模块的 JVM 测试、Android 专属与必要的组合测试，再构建调试包。需要把共享用例也在所有 Android 宿主上重跑一遍时，用 `bash scripts/ci-android.sh --full-host-tests`。iOS CI 仍执行所有模块的 Native 测试并实际启动模拟器。
+
 签名 release 包用环境变量传入 keystore，不把密码写进源码或属性文件：
 
 ```sh

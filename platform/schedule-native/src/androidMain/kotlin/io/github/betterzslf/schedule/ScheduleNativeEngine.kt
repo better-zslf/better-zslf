@@ -319,8 +319,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
             capability.vendor, flymePosted, capability.exactAlarmsAllowed,
         )) {
             ScheduleNativeProgressDelivery.PASSIVE -> RedrawDelivery.PASSIVE_PROGRESS
-            ScheduleNativeProgressDelivery.FLYME_WAKE -> RedrawDelivery.FLYME_PROGRESS
-            ScheduleNativeProgressDelivery.FLYME_IDLE -> RedrawDelivery.FLYME_EXACT_IDLE_PROGRESS
+            ScheduleNativeProgressDelivery.FLYME_IDLE -> RedrawDelivery.FLYME_IDLE_PROGRESS
         }
         if (!scheduleRedraw(SCHEDULE_LIVE_PROGRESS_PATH, redraw.progressAtMillis,
                 capability.exactAlarmsAllowed, delivery, rearm)) success = false
@@ -419,7 +418,7 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
     }
     private enum class RedrawDelivery(val type: Int, val exactWhileIdle: Boolean) {
         BOUNDARY(AlarmManager.RTC_WAKEUP, true),
-        FLYME_EXACT_IDLE_PROGRESS(AlarmManager.RTC_WAKEUP, true),
+        FLYME_IDLE_PROGRESS(AlarmManager.RTC_WAKEUP, true),
         FLYME_PROGRESS(AlarmManager.RTC_WAKEUP, false),
         PASSIVE_PROGRESS(AlarmManager.RTC, false),
     }
@@ -452,10 +451,12 @@ internal class ScheduleNativeEngine private constructor(private val context: Con
                 }
             }
             if (!scheduledExactly) {
-                // If exact access disappeared while arming, a minute update must not consume an
-                // inexact idle slot either. Only the boundary gets that fallback.
-                if (delivery == RedrawDelivery.BOUNDARY) alarms.setAndAllowWhileIdle(type, timeMillis, operation)
-                else alarms.set(type, timeMillis, operation)
+                // A Flyme minute snapshot is deliberately idle-capable even without exact access.
+                // Exact permission selects the API above; it must not silently downgrade the
+                // snapshot to a normal alarm that Doze may defer until the phase boundary.
+                if (delivery == RedrawDelivery.BOUNDARY || delivery == RedrawDelivery.FLYME_IDLE_PROGRESS) {
+                    alarms.setAndAllowWhileIdle(type, timeMillis, operation)
+                } else alarms.set(type, timeMillis, operation)
             }
             redrawAlarms[path] = RedrawAlarm(timeMillis, scheduledExactly, delivery)
         }.onFailure { redrawAlarms.remove(path) }.isSuccess

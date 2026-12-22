@@ -52,10 +52,13 @@ class ScheduleNativeLiveRefreshTest {
     }
 
     @Test
-    fun flymeUsesAutomaticIdleCapableProgressWithExactAccessButOtherVendorsDoNot() {
+    fun flymeUsesIdleCapableProgressWithOrWithoutExactAccessButOtherVendorsDoNot() {
         assertEquals(ScheduleNativeProgressDelivery.FLYME_IDLE,
             scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = true))
-        assertEquals(ScheduleNativeProgressDelivery.FLYME_WAKE,
+        // Exact permission controls which AlarmManager API is used, not whether a Flyme minute
+        // snapshot may be delivered during idle. The inexact idle API is the legacy fallback and is
+        // required to avoid freezing the card at e.g. "57 分钟后开始" when exact access is absent.
+        assertEquals(ScheduleNativeProgressDelivery.FLYME_IDLE,
             scheduleNativeProgressDelivery(ScheduleVendor.MEIZU, vendorPosted = true, exactAllowed = false))
         for (vendor in ScheduleVendor.entries) {
             assertEquals(ScheduleNativeProgressDelivery.PASSIVE,

@@ -61,16 +61,16 @@ internal fun scheduleNativeRedrawPlan(
 internal fun scheduleNativeCoveredReminder(live: ScheduleLiveState?, livePosted: Boolean): String? =
     live?.occurrenceId.takeIf { livePosted }
 
-internal enum class ScheduleNativeProgressDelivery { PASSIVE, FLYME_WAKE, FLYME_IDLE }
+internal enum class ScheduleNativeProgressDelivery { PASSIVE, FLYME_IDLE }
 
 internal fun scheduleNativeProgressDelivery(
     vendor: ScheduleVendor, vendorPosted: Boolean, exactAllowed: Boolean,
 ): ScheduleNativeProgressDelivery = when {
     vendor != ScheduleVendor.MEIZU || !vendorPosted -> ScheduleNativeProgressDelivery.PASSIVE
-    // Do not use the much smaller inexact idle budget for minute redraws. Bells and ordinary
-    // reminders can still use it.
-    !exactAllowed -> ScheduleNativeProgressDelivery.FLYME_WAKE
-    // The legacy Flyme card depended on an idle-capable alarm before any service existed.
+    // Flyme's expanded card and capsule are static minute snapshots. They need a broadcast that can
+    // wake the app from idle even when exact-alarm access is unavailable; otherwise the snapshot can
+    // remain at e.g. "57 分钟后开始" until the next phase boundary. `exactAllowed` only chooses
+    // setExactAndAllowWhileIdle versus setAndAllowWhileIdle in the Android scheduler below.
     else -> ScheduleNativeProgressDelivery.FLYME_IDLE
 }
 

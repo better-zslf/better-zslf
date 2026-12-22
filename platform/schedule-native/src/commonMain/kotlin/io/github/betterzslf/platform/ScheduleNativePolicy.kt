@@ -61,17 +61,28 @@ internal fun scheduleNativeRedrawPlan(
 internal fun scheduleNativeCoveredReminder(live: ScheduleLiveState?, livePosted: Boolean): String? =
     live?.occurrenceId.takeIf { livePosted }
 
-internal enum class ScheduleNativeProgressDelivery { PASSIVE, FLYME_IDLE }
+internal fun scheduleNativeFlymePosted(vendor: ScheduleVendor, vendorPosted: Boolean): Boolean =
+    vendor == ScheduleVendor.MEIZU && vendorPosted
 
-internal fun scheduleNativeProgressDelivery(
-    vendor: ScheduleVendor, vendorPosted: Boolean, exactAllowed: Boolean,
-): ScheduleNativeProgressDelivery = when {
-    vendor != ScheduleVendor.MEIZU || !vendorPosted -> ScheduleNativeProgressDelivery.PASSIVE
-    // Flyme's expanded card and capsule are static minute snapshots. They need a broadcast that can
-    // wake the app from idle even when exact-alarm access is unavailable; otherwise the snapshot can
-    // remain at e.g. "57 分钟后开始" until the next phase boundary. `exactAllowed` only chooses
-    // setExactAndAllowWhileIdle versus setAndAllowWhileIdle in the Android scheduler below.
-    else -> ScheduleNativeProgressDelivery.FLYME_IDLE
+// Inexact idle alarms share the app's limited budget with reminders and bells. These are local
+// scheduling limits, not guarantees about the device's quota or when it will deliver an alarm.
+private const val CATCHUP_INTERVAL = 20 * 60_000L
+private const val PRIORITY_WAKE_MARGIN = 8 * 60_000L
+
+/** Backstop for an inexact Flyme tick. A normal update moves it out before it needs to fire. */
+internal fun ScheduleNativeRedrawPlan.idleCatchupAt(
+    nowMillis: Long,
+    sinceLastCatchupMillis: Long?,
+    nextReminderAtMillis: Long?,
+): Long? {
+    val minute = progressAtMillis ?: return null
+    val boundary = boundaryAtMillis ?: return null
+    val remaining = sinceLastCatchupMillis?.takeIf { it in 0L until CATCHUP_INTERVAL }
+        ?.let { CATCHUP_INTERVAL - it } ?: 0L
+    // Allow one missed minute before waking in idle. Only a delivered catch-up incurs a cooldown.
+    val due = maxOf(minute + 60_000L, nowMillis + remaining)
+    val priority = minOf(boundary, nextReminderAtMillis ?: boundary)
+    return due.takeIf { priority - it >= PRIORITY_WAKE_MARGIN }
 }
 
 private fun scheduleNativeNextMinute(nowMillis: Long): Long = nowMillis - nowMillis.mod(60_000L) + 60_000L
